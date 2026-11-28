@@ -5,7 +5,11 @@
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
+    "dev": "node --experimental-strip-types ./src/cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@video-editor/schema": "0.1.0"
   }
 }
