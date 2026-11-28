@@ -1,0 +1,396 @@
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import type { VideoContent } from '@video-editor/schema';
+import type { JsonPatchOp } from '../api/syncClient.js';
+import { EditorApp } from '../App.js';
+import { TimelineDock, type WordTiming } from './TimelineDock.js';
+import {
+  collectTimelineItems,
+  packItemsIntoLanes,
+} from './timeline/lanePacking.js';
+import { COMPONENT_DRAG_MIME } from './timeline/types.js';
+
+afterEach(() => {
+  cleanup();
+});
+
+const SAMPLE_WORDS: WordTiming[] = [
+  { wordIndex: 0, text: 'بسم', start: 0.5, end: 1.0 },
+  { wordIndex: 1, text: 'الله', start: 1.1, end: 1.6 },
+  { wordIndex: 2, text: 'العلم', start: 5.0, end: 5.6 },
+  { wordIndex: 3, text: 'نور', start: 11.2, end: 11.8 },
+];
+
+function makeMultiTrackContent(): VideoContent {
+  return {
+    version: 1,
+    meta: {
+      title: 'اختبار الخط الزمني متعدد المسارات',
+      theme: 'sham-riyada',
+      fps: 30,
+      duration: 20,
+      aspectRatio: '9:16',
+    },
+    media: {
+      speaker: { src: 'media/speaker.mp4', audio: true, label: 'المتحدث' },
+      broll: { src: 'media/broll.mp4', label: 'لقطة إضافية' },
+      docImg: { src: 'media/doc.png', label: 'صورة وثيقة' },
+    },
+    scenes: [
+      {
+        id: 'sc_0',
+        layout: 'card',
+        from: 0,
+        to: 10,
+        transitionIn: 'cut',
+        footage: [
+          { media: 'speaker', at: 0, offset: 0 },
+          { media: 'broll', at: 6, offset: 1.5 },
+        ],
+        mediaBox: [{ at: 2, box: 'wide' }],
+        assembly: [{ at: 4, y: -40, scale: 0.95 }],
+        items: [
+          {
+            id: 'it_hook',
+            type: 'hookPill',
+            at: 2.0,
+            out: 5.0,
+            text: 'عنوان خطاف',
+          },
+          {
+            id: 'it_overlap_1',
+            type: 'labelBand',
+            at: 3.0,
+            out: 7.0,
+            text: 'شريط متزامن',
+          },
+          {
+            id: 'it_overlap_2',
+            type: 'wordFade',
+            at: 3.5,
+            out: 6.0,
+            text: 'كلمة متلاشية',
+          },
+          {
+            id: 'it_seq',
+            type: 'pictureCard',
+            at: 5.0,
+            out: 8.0,
+            image: 'docImg',
+          },
+        ],
+      },
+      {
+        id: 'sc_1',
+        layout: 'full',
+        from: 10,
+        to: 20,
+        transitionIn: 'lightLeak',
+        footage: { media: 'speaker', offset: 10 },
+        items: [
+          {
+            id: 'it_no_out',
+            type: 'hookPill',
+            at: 12.0,
+            text: 'عنصر بدون نهاية صريحة',
+          },
+        ],
+      },
+    ],
+  };
+}
+
+describe('Phase 2 Step 5 — Multi-track Timeline (TimelineDock)', () => {
+  it('renders all 5 tracks (scenes+transitions, footage, keyframes, items, words+waveform)', () => {
+    const content = makeMultiTrackContent();
+    render(
+      <TimelineDock
+        content={content}
+        playheadTime={2}
+        selection={{ kind: 'none' }}
+        words={SAMPLE_WORDS}
+        onSelect={vi.fn()}
+        onSeek={vi.fn()}
+      />,
+    );
+
+    // Track 1: Scenes & transition marker on scene 1 (lightLeak)
+    const scenesTrack = screen.getByTestId('timeline-scenes-track');
+    expect(scenesTrack.querySelector('.ed-scene-block.is-card')).toBeTruthy();
+    expect(scenesTrack.querySelector('.ed-scene-block.is-full')).toBeTruthy();
+    expect(screen.getByTestId('transition-marker-1')).toBeTruthy();
+    expect(screen.queryByTestId('transition-marker-0')).toBeNull();
+
+    // Track 2: Footage cuts (2 in scene 0 + 1 in scene 1 = 3)
+    const footageTrack = screen.getByTestId('timeline-footage-track');
+    expect(footageTrack.querySelectorAll('.ed-footage-block').length).toBe(3);
+
+    // Track 3: Keyframes (1 mediaBox + 1 assembly)
+    const keyframesTrack = screen.getByTestId('timeline-keyframes-track');
+    expect(keyframesTrack.querySelectorAll('.ed-keyframe-diamond.is-mediaBox').length).toBe(1);
+    expect(keyframesTrack.querySelectorAll('.ed-keyframe-diamond.is-assembly').length).toBe(1);
+
+    // Track 4: Items
+    expect(screen.getByTestId('timeline-item-it_hook')).toBeTruthy();
+
+    // Track 5: Words & Canvas Waveform
+    const wordsTrack = screen.getByTestId('timeline-words-track');
+    expect(wordsTrack.querySelector('canvas.ed-waveform-canvas')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'العلم' })).toBeTruthy();
+  });
+
+  it('auto-packs overlapping items into non-overlapping lanes and reuses lanes for sequential items', () => {
+    const content = makeMultiTrackContent();
+    const packed = packItemsIntoLanes(collectTimelineItems(content));
+
+    // it_hook (2..5), it_overlap_1 (3..7), it_overlap_2 (3.5..6) overlap simultaneously -> 3 lanes
+    expect(packed.laneCount).toBe(3);
+
+    const byId = new Map(packed.items.map((it) => [it.id, it]));
+    const hookLane = byId.get('it_hook')!.lane;
+    const ov1Lane = byId.get('it_overlap_1')!.lane;
+    const ov2Lane = byId.get('it_overlap_2')!.lane;
+    const seqLane = byId.get('it_seq')!.lane;
+
+    // All three simultaneous items must have distinct lanes
+    expect(new Set([hookLane, ov1Lane, ov2Lane]).size).toBe(3);
+
+    // it_seq starts at 5.0 right when it_hook ends at 5.0 -> reuses hookLane (lane 0)
+    expect(seqLane).toBe(hookLane);
+
+    // Verify no two items in the same lane overlap
+    for (let i = 0; i < packed.items.length; i++) {
+      for (let j = i + 1; j < packed.items.length; j++) {
+        const a = packed.items[i]!;
+        const b = packed.items[j]!;
+        if (a.lane === b.lane) {
+          expect(a.end <= b.start + 1e-6 || b.end <= a.start + 1e-6).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('dragging an item block horizontally updates `at` (and shifts `out`) with exact JSON Patch values', () => {
+    const content = makeMultiTrackContent();
+    const onPatch = vi.fn<(ops: JsonPatchOp[]) => void>();
+
+    render(
+      <TimelineDock
+        content={content}
+        playheadTime={0}
+        selection={{ kind: 'none' }}
+        words={SAMPLE_WORDS}
+        initialPxPerSecond={100}
+        onSelect={vi.fn()}
+        onSeek={vi.fn()}
+        onPatch={onPatch}
+      />,
+    );
+
+    // Disable magnetic snapping to assert exact pixel-to-seconds drag math (100 px/s)
+    fireEvent.click(screen.getByRole('button', { name: /التصاق/ }));
+
+    const hookBlock = screen.getByTestId('timeline-item-it_hook');
+    const bodyBtn = hookBlock.querySelector('.ed-item-chip')!;
+
+    // In RTL, moving pointer LEFT (-150px) advances time forward by +1.5s (2.0 -> 3.5, out 5.0 -> 6.5)
+    fireEvent.pointerDown(bodyBtn, { clientX: 500 });
+    fireEvent.pointerMove(window, { clientX: 350 });
+    fireEvent.pointerUp(window, { clientX: 350 });
+
+    expect(onPatch).toHaveBeenCalledTimes(1);
+    expect(onPatch).toHaveBeenCalledWith([
+      { op: 'replace', path: '/scenes/0/items/0/at', value: 3.5 },
+      { op: 'replace', path: '/scenes/0/items/0/out', value: 6.5 },
+    ]);
+  });
+
+  it('magnetically snaps dragged item `at` to nearby spoken word boundary when snapping is enabled', () => {
+    const content = makeMultiTrackContent();
+    const onPatch = vi.fn<(ops: JsonPatchOp[]) => void>();
+
+    render(
+      <TimelineDock
+        content={content}
+        playheadTime={0}
+        selection={{ kind: 'none' }}
+        words={SAMPLE_WORDS}
+        initialPxPerSecond={100}
+        onSelect={vi.fn()}
+        onSeek={vi.fn()}
+        onPatch={onPatch}
+      />,
+    );
+
+    // Snapping is enabled by default.
+    // Drag it_hook from 2.0 by +2.95s (-295px in RTL) -> raw 4.95s, within 10px of word "العلم" at 5.0s
+    const hookBlock = screen.getByTestId('timeline-item-it_hook');
+    const bodyBtn = hookBlock.querySelector('.ed-item-chip')!;
+
+    fireEvent.pointerDown(bodyBtn, { clientX: 600 });
+    fireEvent.pointerMove(window, { clientX: 305 });
+    fireEvent.pointerUp(window, { clientX: 305 });
+
+    expect(onPatch).toHaveBeenCalledWith([
+      { op: 'replace', path: '/scenes/0/items/0/at', value: 5 },
+      { op: 'replace', path: '/scenes/0/items/0/out', value: 8 },
+    ]);
+  });
+
+  it('resizing start and end handles updates `at` and `out` via RFC 6902 JSON Patch', () => {
+    const content = makeMultiTrackContent();
+    const onPatch = vi.fn<(ops: JsonPatchOp[]) => void>();
+
+    render(
+      <TimelineDock
+        content={content}
+        playheadTime={0}
+        selection={{ kind: 'none' }}
+        words={[]}
+        initialPxPerSecond={100}
+        onSelect={vi.fn()}
+        onSeek={vi.fn()}
+        onPatch={onPatch}
+      />,
+    );
+
+    // Disable snapping for exact pixel-delta check
+    fireEvent.click(screen.getByRole('button', { name: /التصاق/ }));
+
+    // 1. Resize end handle of it_hook (has explicit out: 5.0 -> drag left -125px => out: 6.25)
+    const hookBlock = screen.getByTestId('timeline-item-it_hook');
+    const endHandle = hookBlock.querySelector('.ed-item-handle.is-end')!;
+    fireEvent.pointerDown(endHandle, { clientX: 500 });
+    fireEvent.pointerMove(window, { clientX: 375 });
+    fireEvent.pointerUp(window, { clientX: 375 });
+
+    expect(onPatch).toHaveBeenLastCalledWith([
+      { op: 'replace', path: '/scenes/0/items/0/out', value: 6.25 },
+    ]);
+
+    // 2. Resize start handle of it_hook (at: 2.0 -> drag left -50px => at: 2.5)
+    const startHandle = hookBlock.querySelector('.ed-item-handle.is-start')!;
+    fireEvent.pointerDown(startHandle, { clientX: 500 });
+    fireEvent.pointerMove(window, { clientX: 450 });
+    fireEvent.pointerUp(window, { clientX: 450 });
+
+    expect(onPatch).toHaveBeenLastCalledWith([
+      { op: 'replace', path: '/scenes/0/items/0/at', value: 2.5 },
+    ]);
+
+    // 3. Resize end handle of it_no_out (scene 1, item 0, no explicit out -> defaults to sceneEnd 20)
+    // Drag right +200px in RTL => 20 - 2.0 = 18.0 with op: 'add'
+    const noOutBlock = screen.getByTestId('timeline-item-it_no_out');
+    const noOutEndHandle = noOutBlock.querySelector('.ed-item-handle.is-end')!;
+    fireEvent.pointerDown(noOutEndHandle, { clientX: 100 });
+    fireEvent.pointerMove(window, { clientX: 300 });
+    fireEvent.pointerUp(window, { clientX: 300 });
+
+    expect(onPatch).toHaveBeenLastCalledWith([
+      { op: 'add', path: '/scenes/1/items/0/out', value: 18 },
+    ]);
+  });
+
+  it('drops a component from LibraryPanel onto the timeline at exact timestamp and onto a word with wordRef', () => {
+    const patches: JsonPatchOp[][] = [];
+    render(
+      <EditorApp
+        initialClip="sample"
+        initialContent={makeMultiTrackContent()}
+        offline
+        words={SAMPLE_WORDS}
+        onPatchDispatched={(ops) => patches.push(ops)}
+      />,
+    );
+
+    // 1. Drop onto a specific word ("نور" at 11.2s in scene 1)
+    const wordBtn = screen.getByRole('button', { name: 'نور' });
+    const wordDropData = {
+      getData: (mime: string) => (mime === COMPONENT_DRAG_MIME ? 'verseBlock' : ''),
+    };
+    fireEvent.drop(wordBtn, { dataTransfer: wordDropData });
+
+    const wordDropOp = patches[patches.length - 1]![0]!;
+    expect(wordDropOp.op).toBe('add');
+    expect(wordDropOp.path).toBe('/scenes/1/items/-');
+    expect(wordDropOp.value).toMatchObject({
+      type: 'verseBlock',
+      at: 11.2,
+      wordRef: { wordIndex: 3, offset: 0 },
+    });
+
+    // 2. Drop onto timeline canvas at an exact RTL coordinate
+    // Default zoom is 64 px/s, duration 20s => width 1280px
+    const canvas = screen.getByTestId('timeline-canvas');
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      right: 1280,
+      width: 1280,
+      top: 0,
+      bottom: 200,
+      height: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Disable snapping so 1280 - 1024 = 256px / 64 px/s = exactly 4.0s (in scene 0)
+    fireEvent.click(screen.getByRole('button', { name: /التصاق/ }));
+
+    const canvasDropData = {
+      getData: (mime: string) => (mime === COMPONENT_DRAG_MIME ? 'labelBand' : ''),
+    };
+    const dropEvent = createEvent.drop(canvas);
+    Object.defineProperty(dropEvent, 'clientX', { value: 1024 });
+    Object.defineProperty(dropEvent, 'dataTransfer', { value: canvasDropData });
+    fireEvent(canvas, dropEvent);
+
+    const canvasDropOp = patches[patches.length - 1]![0]!;
+    expect(canvasDropOp.op).toBe('add');
+    expect(canvasDropOp.path).toBe('/scenes/0/items/-');
+    expect(canvasDropOp.value).toMatchObject({
+      type: 'labelBand',
+      at: 4,
+    });
+  });
+
+  it('selecting a word on the timeline enables "ربط: <كلمة>" in PropertiesPanel, and zoom/scrub work', () => {
+    const patches: JsonPatchOp[][] = [];
+    render(
+      <EditorApp
+        initialClip="sample"
+        initialContent={makeMultiTrackContent()}
+        offline
+        words={SAMPLE_WORDS}
+        onPatchDispatched={(ops) => patches.push(ops)}
+      />,
+    );
+
+    // Click word "العلم" (5.0s) in timeline -> becomes selectedWord for PropertiesPanel
+    fireEvent.click(screen.getByRole('button', { name: 'العلم' }));
+
+    // Select an item (hookPill) -> PropertiesPanel shows "ربط: العلم"
+    const hookBlock = screen.getByTestId('timeline-item-it_hook');
+    fireEvent.click(hookBlock.querySelector('.ed-item-chip')!);
+    const linkBtns = screen.getAllByRole('button', { name: 'ربط: العلم' });
+    fireEvent.click(linkBtns[0]!);
+
+    expect(patches[patches.length - 1]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: '/scenes/0/items/0/at', value: 5 }),
+        expect.objectContaining({
+          path: '/scenes/0/items/0/wordRef',
+          value: { wordIndex: 2, offset: 0 },
+        }),
+      ]),
+    );
+
+    // Zoom in increases canvas width
+    const canvas = screen.getByTestId('timeline-canvas');
+    const initialWidth = parseInt(canvas.style.width, 10);
+    fireEvent.click(screen.getByRole('button', { name: 'تكبير الخط الزمني' }));
+    const zoomedWidth = parseInt(canvas.style.width, 10);
+    expect(zoomedWidth).toBeGreaterThan(initialWidth);
+  });
+});
