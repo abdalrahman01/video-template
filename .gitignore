@@ -19,6 +19,9 @@ _w2/
 *.tmp
 *.swp
 
+# Agent session scratch directories (<YYYY-MM-DD>_<conversation-id>/)
+/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_*/
+
 # macOS
 .DS_Store
 .AppleDouble
