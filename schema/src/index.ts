@@ -1,5 +1,6 @@
-/**
- * Placeholder entry point for @video-editor/schema.
- * Full Zod schemas and JSON Schema generation will be implemented in Phase 1, Step 3.
- */
-export const SCHEMA_VERSION = 1 as const;
+export * from './tokens.js';
+export * from './widgets.js';
+export * from './components.js';
+export * from './content.js';
+export * from './migrate.js';
+export * from './json-schema.js';
