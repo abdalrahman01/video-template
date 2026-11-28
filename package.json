@@ -1,0 +1,27 @@
+{
+  "name": "sham-riyada-video-editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local web video editor workspaces for Sham Al-Riyada video template",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "schema",
+    "server",
+    "editor"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint schema server editor",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "eslint": "^9.22.0",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vitest": "^3.0.8"
+  }
+}
