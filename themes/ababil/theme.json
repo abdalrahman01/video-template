@@ -42,5 +42,61 @@
   "badgeCaption": "دورة في تعليم نقد الإلحاد",
   "cardLogoText": "أبابيل"
  },
- "decor": {"pattern": "grid", "patternOpacity": 0.07, "smallStar": true, "bigStar": true, "badgeStyle": "glass"}
+ "decor": {"pattern": "grid", "patternOpacity": 0.07, "smallStar": true, "bigStar": true, "badgeStyle": "glass"},
+ "layouts": {
+  "9:16": {
+   "stage": {"width": 1080, "height": 1920},
+   "assemblyOrigin": [540, 700],
+   "card": {"left": 42, "top": 447, "width": 998, "height": 560, "barHeight": 67, "borderRadius": 9, "edgeOffset": 5},
+   "badge": {"left": 445, "top": 238, "width": 190, "height": 190, "borderRadius": 22},
+   "rules": {"top": 419, "left": {"left": 28, "width": 412}, "right": {"left": 640, "width": 412}},
+   "stars": {"small": {"left": 112, "top": 82, "size": 200}, "big": {"left": 585, "top": 1510, "size": 900}},
+   "presets": {
+    "full": [2, 2, 994, 491],
+    "inset": [140, 151, 714, 228],
+    "insetSmall": [180, 69, 635, 202],
+    "insetTall": [142, 89, 724, 382],
+    "wide": [99, 84, 798, 274],
+    "top": [76, 56, 783, 271]
+   },
+   "slots": {
+    "underCard": {"layer": "underCard", "x": 540, "y": 1150},
+    "underCard2": {"layer": "underCard", "x": 540, "y": 1290},
+    "underCard3": {"layer": "underCard", "x": 540, "y": 1430},
+    "bottom": {"layer": "stage", "x": 540, "y": 1560},
+    "top": {"layer": "stage", "x": 540, "y": 300},
+    "center": {"layer": "stage", "x": 540, "y": 960},
+    "inCard": {"layer": "card", "x": 497, "y": 300},
+    "inCardLow": {"layer": "card", "x": 497, "y": 420}
+   },
+   "safeArea": {"top": 140, "bottom": 260, "left": 60, "right": 60}
+  },
+  "16:9": {
+   "stage": {"width": 1920, "height": 1080},
+   "assemblyOrigin": [960, 500],
+   "card": {"left": 340, "top": 196, "width": 1240, "height": 616, "barHeight": 62, "borderRadius": 10, "edgeOffset": 5},
+   "badge": {"left": 882, "top": 28, "width": 156, "height": 156, "borderRadius": 20},
+   "rules": {"top": 170, "left": {"left": 160, "width": 706}, "right": {"left": 1054, "width": 706}},
+   "stars": {"small": {"left": 96, "top": 44, "size": 160}, "big": {"left": 1460, "top": 620, "size": 700}},
+   "presets": {
+    "full": [2, 2, 1236, 550],
+    "inset": [200, 120, 840, 320],
+    "insetSmall": [270, 62, 700, 260],
+    "insetTall": [180, 64, 880, 440],
+    "wide": [120, 74, 1000, 360],
+    "top": [140, 48, 960, 330]
+   },
+   "slots": {
+    "underCard": {"layer": "underCard", "x": 960, "y": 890},
+    "underCard2": {"layer": "underCard", "x": 960, "y": 970},
+    "underCard3": {"layer": "underCard", "x": 960, "y": 1030},
+    "bottom": {"layer": "stage", "x": 960, "y": 980},
+    "top": {"layer": "stage", "x": 960, "y": 120},
+    "center": {"layer": "stage", "x": 960, "y": 540},
+    "inCard": {"layer": "card", "x": 620, "y": 290},
+    "inCardLow": {"layer": "card", "x": 620, "y": 430}
+   },
+   "safeArea": {"top": 54, "bottom": 80, "left": 96, "right": 96}
+  }
+ }
 }
