@@ -222,6 +222,18 @@ body.embed-mode #ui { display: none !important; }
       }
     }
 
+    let lastTickSent = -1;
+    let lastTickAt = 0;
+    gsap.ticker.add(() => {
+      const now = performance.now();
+      const curT = Engine.t || 0;
+      if (Math.abs(curT - lastTickSent) > 0.015 && now - lastTickAt >= 50) {
+        lastTickSent = curT;
+        lastTickAt = now;
+        notifyParent('tick', { time: curT, duration: Engine.duration });
+      }
+    });
+
     Engine.boot(INITIAL_CONTENT, INITIAL_THEME, INITIAL_MEDIA).then(() => {
       notifyParent('ready', {
         duration: Engine.duration,
@@ -471,10 +483,16 @@ iframe#engineFrame {
   background: var(--c-primary);
   color: var(--c-textSoft);
   border: 1px solid var(--c-primary2);
+  transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
 }
 .scene-chip.full {
   background: var(--c-primaryDeep);
-  border-color: var(--c-accent);
+}
+.scene-chip.active {
+  border: 2px solid var(--c-accent);
+  color: var(--c-accent);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--c-accent);
 }
   </style>
 </head>
@@ -559,6 +577,26 @@ iframe#engineFrame {
       frame.contentWindow.postMessage({ target: 'video-engine-embed', ...msg }, window.location.origin);
     }
 
+    function updateActiveScene(t) {
+      const chips = sceneStrip.querySelectorAll('.scene-chip');
+      let activeIndex = -1;
+      chips.forEach((chip, idx) => {
+        const from = Number(chip.dataset.from || 0);
+        const to = Number(chip.dataset.to || 0);
+        if (t >= from - 0.001 && t < to - 0.001) {
+          activeIndex = idx;
+        }
+      });
+      if (activeIndex === -1 && chips.length > 0) {
+        const lastChip = chips[chips.length - 1];
+        const lastFrom = Number(lastChip.dataset.from || 0);
+        activeIndex = t >= lastFrom ? chips.length - 1 : 0;
+      }
+      chips.forEach((chip, idx) => {
+        chip.classList.toggle('active', idx === activeIndex);
+      });
+    }
+
     function updateClock(t, duration) {
       state.t = t;
       if (typeof duration === 'number' && duration > 0) {
@@ -567,6 +605,7 @@ iframe#engineFrame {
       }
       scrub.value = String(t);
       clock.textContent = t.toFixed(2) + 's / ' + state.duration.toFixed(2) + 's';
+      updateActiveScene(t);
     }
 
     function renderSceneStrip(content) {
@@ -580,6 +619,8 @@ iframe#engineFrame {
         const el = document.createElement('div');
         el.className = 'scene-chip' + (sc.layout === 'full' ? ' full' : '');
         el.style.flex = String(span);
+        el.dataset.from = String(from);
+        el.dataset.to = String(to);
         const itemCount = Array.isArray(sc.items) ? sc.items.length : 0;
         el.textContent = (sc.id || ('مشهد ' + (idx + 1))) + ' (' + itemCount + ')';
         el.title = 'من ' + from + 's إلى ' + to + 's';
@@ -589,6 +630,7 @@ iframe#engineFrame {
         };
         sceneStrip.appendChild(el);
       });
+      updateActiveScene(state.t);
     }
 
     function showValidationErrors(issues, parseError) {
@@ -675,7 +717,7 @@ iframe#engineFrame {
       if (event.origin !== window.location.origin) return;
       const msg = event.data;
       if (!msg || msg.source !== 'video-engine-embed') return;
-      if (msg.type === 'ready' || msg.type === 'loaded' || msg.type === 'patched') {
+      if (msg.type === 'ready' || msg.type === 'loaded' || msg.type === 'patched' || msg.type === 'tick') {
         updateClock(msg.time || 0, msg.duration);
       } else if (msg.type === 'seeked') {
         updateClock(msg.time || 0);

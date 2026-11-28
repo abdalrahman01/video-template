@@ -356,11 +356,20 @@ function render(t) {
 function syncVideos(t, hard) { const waits = [];
   for (const c of E.videos) { if (c.failed) continue;
     const on = t >= c.from && t < c.to; c.v.style.visibility = on ? 'visible' : 'hidden';
-    if (!on) { if (!c.v.paused) c.v.pause(); continue; }
+    if (!on) { c._entered = false; if (!c.v.paused) c.v.pause(); continue; }
     const target = Math.max(0, Math.min(c.offset + (t - c.from) + 0.012, (c.v.duration || 1e9) - 0.02));
-    if (hard) { waits.push(new Promise(res => { if (Math.abs(c.v.currentTime - target) < 0.002 && c.v.readyState >= 2) return res();
+    if (hard) { c._entered = true; waits.push(new Promise(res => { if (Math.abs(c.v.currentTime - target) < 0.002 && c.v.readyState >= 2) return res();
         const done = () => res(); c.v.addEventListener('seeked', done, { once: true }); setTimeout(done, 3000); c.v.currentTime = target; })); }
-    else { if (playing && c.v.paused) c.v.play().catch(() => {}); if (!playing && !c.v.paused) c.v.pause(); if (Math.abs(c.v.currentTime - target) > 0.15) c.v.currentTime = target; } }
+    else {
+      if (!c._entered) {
+        c._entered = true;
+        if (!c.v.seeking && Math.abs(c.v.currentTime - target) > 0.05) c.v.currentTime = target;
+      } else if (!c.v.seeking && c.v.readyState >= 2 && Math.abs(c.v.currentTime - target) > 0.35) {
+        c.v.currentTime = target;
+      }
+      if (playing && c.v.paused && !c.v.seeking) c.v.play().catch(() => {});
+      if (!playing && !c.v.paused) c.v.pause();
+    } }
   return Promise.all(waits); }
 
 /* ------------------------------------------------------------------ boundsOf & itemsAt */
