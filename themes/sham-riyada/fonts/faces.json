@@ -1,0 +1,44 @@
+[
+ {
+  "family": "Kaff",
+  "weight": "100 250",
+  "file": "fonts/Kaff_100-250.woff2",
+  "sizeAdjust": 87
+ },
+ {
+  "family": "Kaff",
+  "weight": "251 450",
+  "file": "fonts/Kaff_251-450.woff2",
+  "sizeAdjust": 87
+ },
+ {
+  "family": "Kaff",
+  "weight": "451 750",
+  "file": "fonts/Kaff_451-750.woff2",
+  "sizeAdjust": 87
+ },
+ {
+  "family": "Kaff",
+  "weight": "751 1000",
+  "file": "fonts/Kaff_751-1000.woff2",
+  "sizeAdjust": 87
+ },
+ {
+  "family": "KaffN",
+  "weight": "1 750",
+  "file": "fonts/KaffN_1-750.woff2",
+  "sizeAdjust": 96
+ },
+ {
+  "family": "KaffN",
+  "weight": "751 1000",
+  "file": "fonts/KaffN_751-1000.woff2",
+  "sizeAdjust": 96
+ },
+ {
+  "family": "KaffBlack",
+  "weight": "1 1000",
+  "file": "fonts/KaffBlack_1-1000.woff2",
+  "sizeAdjust": 79
+ }
+]

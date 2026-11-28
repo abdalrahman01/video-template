@@ -1,0 +1,80 @@
+[
+ {
+  "family": "Lalezar",
+  "weight": "400",
+  "file": "fonts/Lalezar_400.woff2",
+  "unicodeRange": "U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200E"
+ },
+ {
+  "family": "Lalezar",
+  "weight": "400",
+  "file": "fonts/Lalezar_400_latin.woff2",
+  "unicodeRange": "U+0000-00FF,U+2000-206F"
+ },
+ {
+  "family": "Cairo",
+  "weight": "600",
+  "file": "fonts/Cairo_600.woff2",
+  "unicodeRange": "U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200E"
+ },
+ {
+  "family": "Cairo",
+  "weight": "700",
+  "file": "fonts/Cairo_700.woff2",
+  "unicodeRange": "U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200E"
+ },
+ {
+  "family": "Cairo",
+  "weight": "800",
+  "file": "fonts/Cairo_800.woff2",
+  "unicodeRange": "U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200E"
+ },
+ {
+  "family": "Cairo",
+  "weight": "900",
+  "file": "fonts/Cairo_900.woff2",
+  "unicodeRange": "U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200E"
+ },
+ {
+  "family": "Cairo",
+  "weight": "600",
+  "file": "fonts/Cairo_600_latin.woff2",
+  "unicodeRange": "U+0000-00FF,U+2000-206F"
+ },
+ {
+  "family": "Cairo",
+  "weight": "700",
+  "file": "fonts/Cairo_700_latin.woff2",
+  "unicodeRange": "U+0000-00FF,U+2000-206F"
+ },
+ {
+  "family": "Cairo",
+  "weight": "800",
+  "file": "fonts/Cairo_800_latin.woff2",
+  "unicodeRange": "U+0000-00FF,U+2000-206F"
+ },
+ {
+  "family": "Cairo",
+  "weight": "900",
+  "file": "fonts/Cairo_900_latin.woff2",
+  "unicodeRange": "U+0000-00FF,U+2000-206F"
+ },
+ {
+  "family": "Naskh",
+  "weight": "600",
+  "file": "fonts/Naskh_600.woff2",
+  "unicodeRange": "U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200E"
+ },
+ {
+  "family": "Naskh",
+  "weight": "700",
+  "file": "fonts/Naskh_700.woff2",
+  "unicodeRange": "U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200E"
+ },
+ {
+  "family": "ReemKufi",
+  "weight": "700",
+  "file": "fonts/ReemKufi_700.woff2",
+  "unicodeRange": "U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200E"
+ }
+]

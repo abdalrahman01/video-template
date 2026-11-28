@@ -1,0 +1,23 @@
+{"meta":{"title":"demo diagrams","fps":30,"duration":38,
+  "gallery":[[1.9,"arcWords"],[4.6,"pictureCard + spinner"],[6.0,"shatter"],[9.4,"calloutPill"],[11.6,"dashedConnector"],[16.0,"noteCard"],[19.8,"windowOutline"],[23.0,"glassPanel"],[26.4,"glassPanel erase"]]},
+ "brand":{"cardTitle":"عنوان الحلقة يظهر هنا في شريط البطاقة","cardSubtitle":"اسم الدورة"},
+ "media":{"card":{"src":"media/sample/c012_footage.mp4"},"full":{"src":"media/sample/c016_footage.mp4"},"full2":{"src":"media/sample/c015_footage.mp4"},
+          "wheel":{"src":"media/sample/c011_wheel.png"},"zodiac":{"src":"media/sample/c008_zodiac.jpg"},"saturn":{"src":"media/sample/c015_saturn.png"}},
+ "scenes":[
+  {"layout":"card","from":0,"to":3,"footage":{"media":"card","offset":0},"mediaBox":[{"at":0,"box":"inset"}],"assembly":[{"at":0,"y":205,"dur":0}],
+   "items":[{"type":"arcWords","at":0.3,"words":[{"text":"بضيع","x":890,"y":215},{"text":"وقـــــت","x":930,"y":330},{"text":"حب","x":190,"y":215},{"text":"استطلاع","x":150,"y":330}]}]},
+  {"layout":"card","from":3,"to":8,"footage":{"media":"card","offset":3},"mediaBox":[{"at":3,"box":"insetSmall"}],
+   "items":[{"type":"pictureCard","at":3.2,"image":"zodiac","box":[226,1080,628,339],"out":5.0},
+            {"type":"spinner","at":3.5,"image":"wheel","x":540,"y":1620,"size":300,"speed":15,"flicker":true},
+            {"type":"shatter","at":5.2,"breakAt":6.3,"text":"الكـفر","y":1250,"size":130}]},
+  {"layout":"full","from":8,"to":13,"transitionIn":"whiteFrame","footage":{"media":"full","offset":2},
+   "items":[{"type":"calloutPill","at":8.3,"text":"عرفت هذا الكلام؟"},
+            {"type":"dashedConnector","at":10.4,"points":[[860,600],[700,520],[480,560],[300,700],[240,860]],"dur":1.3,"ends":true}]},
+  {"layout":"full","from":13,"to":19,"transitionIn":"blurLift","footage":{"media":"full","offset":4},
+   "items":[{"type":"noteCard","at":13.2,"heading":["طبـعا","الـمنجميـن نسبوا"],"bar":"الكهـانة والتـوقعات","tiles":["للأبراج","النجوم","وروحانية / الكواكب"]}]},
+  {"layout":"full","from":19,"to":38,"transitionIn":"lightLeak","footage":{"media":"full2","offset":0},
+   "items":[{"type":"windowOutline","at":19.1,"dur":1.5,"out":21.2},
+            {"type":"glassPanel","at":21.5,"out":24.5,"drawDur":1.5},
+            {"type":"spinner","at":21.6,"image":"saturn","x":533,"y":1215,"size":439,"speed":30,"glow":false,"out":25.5},
+            {"type":"wordFade","at":22.2,"groups":[{"text":"بيمر","at":22.2},{"text":"فوق","at":22.45}],"y":960,"size":175,"scaleY":1.18,"out":25}]}
+ ]}

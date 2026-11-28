@@ -1,0 +1,21 @@
+{"meta":{"title":"demo phrases","fps":30,"duration":30,
+  "gallery":[[1.3,"kineticPhrase"],[4.6,"cardWords"],[7.5,"labelBand reveal"],[10.4,"labelBand center"],[13.0,"risePhrase"],[17.6,"captionRow ×2"],[21.2,"wordFade"],[25.6,"openBox"]]},
+ "brand":{"cardTitle":"عنوان الحلقة يظهر هنا في شريط البطاقة","cardSubtitle":"اسم الدورة"},
+ "media":{"card":{"src":"media/sample/c012_footage.mp4"},"full":{"src":"media/sample/c016_footage.mp4"}},
+ "scenes":[
+  {"layout":"card","from":0,"to":3,"footage":{"media":"card","offset":0},"mediaBox":[{"at":0,"box":"inset"}],
+   "items":[{"type":"kineticPhrase","at":0.3,"text":"لكــن من بـاب تسليــة","y":1200,"out":2.5},
+            {"type":"kineticPhrase","at":0.9,"text":"حب استطــلاع","y":1400,"size":150,"color":"cream","echoes":[1.075,1.153]}]},
+  {"layout":"card","from":3,"to":6,"footage":{"media":"card","offset":3},"mediaBox":[{"at":3,"box":"insetTall"},{"at":3.6,"box":[334,89,724,382],"dur":0.5}],
+   "items":[{"type":"cardWords","at":3.9,"words":[{"text":"كفـــر","x":200,"y":200},{"text":"أكبـــر","x":185,"y":340}]}]},
+  {"layout":"card","from":6,"to":12,"footage":{"media":"card","offset":0},"mediaBox":[{"at":6,"box":"wide"}],
+   "items":[{"type":"labelBand","at":6.2,"text":"يقولك النهارده هيحصلك كذا","box":[78,1080,946,138],"dur":1.6,"out":8.6},
+            {"type":"labelBand","at":9.2,"text":"أنواع الكهـانة الحديثة","variant":"center","color":"primary2","box":[70,1136,950,174],"size":110,"dur":1.1}]},
+  {"layout":"full","from":12,"to":30,"transitionIn":"lightLeak","footage":{"media":"full","offset":0},
+   "items":[{"type":"risePhrase","at":12.4,"text":"إملاء الشيـاطيـن","size":120,"scaleX":1.15,"out":14.0},
+            {"type":"captionRow","at":15.3,"text":"ومنزلك السابع ده بتاع الزواج والعلاقات","y":1082,"size":56,"out":18.5},
+            {"type":"captionRow","at":16.3,"text":"في مشاكل في العلاقة الأيام اللي جية","y":1258,"side":"left","size":56,"petals":12,"out":18.5},
+            {"type":"wordFade","at":19.5,"groups":[{"text":"بيمر","at":19.5},{"text":"فوق","at":19.8},{"text":"منزلك","at":20.2}],"y":1000,"size":150,"out":22.6},
+            {"type":"risePhrase","at":22.4,"text":"الشيـاطيـن بتمليهـم الكلام ده","color":"phraseYellow","size":88,"y":1500,"out":24.2},
+            {"type":"openBox","at":24.6,"text":"عبـارة عن إيه؟","y":1049,"size":150}]}
+ ]}

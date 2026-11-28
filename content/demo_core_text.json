@@ -1,0 +1,15 @@
+{"meta":{"title":"demo core_text","fps":30,"duration":14,
+  "gallery":[[0.6,"hookPill"],[2.4,"tagPair"],[5.2,"hookPill gold"],[7.6,"captionLines softWipe"],[9.0,"captionLines words"],[12.5,"flash→full"]]},
+ "brand":{"cardTitle":"عنوان الحلقة يظهر هنا في شريط البطاقة","cardSubtitle":"اسم الدورة"},
+ "media":{"card":{"src":"media/sample/c012_footage.mp4"},"full":{"src":"media/sample/c014_footage.mp4"},"zodiac":{"src":"media/sample/zodiac.jpg"},"map":{"src":"media/sample/map.jpg"}},
+ "scenes":[
+  {"layout":"card","from":0,"to":4,"intro":true,"footage":{"media":"card","offset":0},"mediaBox":[{"at":0,"box":"inset"}],
+   "items":[{"type":"hookPill","at":0.07,"text":"حد بيشـوف"},
+            {"type":"tagPair","at":0.66,"right":{"text":"الأبــراج","image":"zodiac"},"left":{"text":"الخــرائط","image":"map"},"center":{"small":"ويسمع","big":"الكهان"},"out":3.6}]},
+  {"layout":"card","from":4,"to":11,"footage":{"media":"card","offset":0},"mediaBox":[{"at":4,"box":"insetTall"}],"assembly":[{"at":4,"y":-41,"dur":0.8}],
+   "items":[{"type":"hookPill","at":4.3,"text":"حد بيشوف","variant":"gold","y":1180,"out":6.6},
+            {"type":"captionLines","at":7,"y":1080,"lines":[{"text":"فاللي بيتابع الأبراج","size":72},{"text":"وحظك اليوم، برجك اليوم","size":72,"from":"capMint","to":"primaryBright"}]},
+            {"type":"captionLines","at":8.2,"y":1330,"mode":"words","lines":[{"text":"هذا قربان كامل","size":120,"from":"phraseGold","to":"phraseGold2","dir":"180deg"}]}]},
+  {"layout":"full","from":11,"to":14,"transitionIn":"flash","footage":{"media":"full","offset":0},
+   "items":[{"type":"captionLines","at":11.4,"y":1000,"lines":[{"text":"طب هي الفكرة نفسها","size":76,"role":"body","weight":700,"scaleY":1.2}]}]}
+ ]}

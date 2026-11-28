@@ -1,0 +1,55 @@
+{
+ "meta": {"title": "عينة — افتتاحية الفيديو المرجعي", "theme": "sham-riyada", "fps": 30, "duration": 21.0},
+ "brand": {"cardTitle": "علم الأبراج والخرائط الفلكية أغرب أنواع الكفر | ووكالة ناسا تعلن : جدول الأبراج بالتاريخ غلط تماما !",
+           "cardSubtitle": "علم الأبراج والطالع"},
+ "media": {
+   "voice":  {"src": "media/sample/audio_000_001.m4a", "audio": true},
+   "clipA":  {"src": "media/sample/footage_a.mp4"},
+   "clipB":  {"src": "media/sample/footage_b.mp4"},
+   "clipC":  {"src": "media/sample/footage_c.mp4"},
+   "clipD":  {"src": "media/sample/c001_footage.mp4"},
+   "zodiac": {"src": "media/sample/zodiac.jpg"},
+   "map":    {"src": "media/sample/map.jpg"}
+ },
+ "scenes": [
+  {"layout": "card", "from": 0, "to": 6.533, "intro": true,
+   "footage": {"media": "clipA", "offset": 0},
+   "mediaBox": [{"at": 0, "box": "inset"}],
+   "items": [
+     {"type": "hookPill", "at": 0.067, "text": "حد بيشــوف"},
+     {"type": "tagPair", "at": 0.66, "right": {"text": "الأبــراج", "image": "zodiac"}, "left": {"text": "الخــرائط", "image": "map"},
+      "center": {"small": "ويسمع", "big": "الكهان"}},
+     {"type": "kineticPhrase", "at": 2.92, "out": 4.70, "text": "لكــن من بـاب تسليــة", "x": 535, "y": 1180, "size": 128, "drift": {"x": 0, "y": -10, "scale": 1.03}},
+     {"type": "kineticPhrase", "at": 4.82, "text": "بضيــع وقت", "x": 730, "y": 1195, "size": 116, "color": "cream", "drift": {"x": 70, "y": -100, "scale": 1.42}, "hold": 1.7},
+     {"type": "kineticPhrase", "at": 5.18, "text": "حب استطــلاع", "x": 510, "y": 1340, "size": 180, "color": "cream", "drift": {"x": 0, "y": -30, "scale": 1.06}, "hold": 1.35}
+   ]},
+
+  {"layout": "card", "from": 6.533, "to": 21.0, "transitionIn": "flash",
+   "footage": [{"media": "clipB", "at": 6.533}, {"media": "clipC", "at": 10.3}, {"media": "clipD", "at": 12.0}],
+   "assembly": [{"at": 6.533, "y": 230, "dur": 0}],
+   "mediaBox": [{"at": 6.533, "box": "full"},
+                {"at": 9.78, "box": "insetSmall", "dur": 1.35, "ease": "expo.out"},
+                {"at": 17.2, "box": [207, 49, 579, 184], "dur": 0.9, "ease": "back.out(1.3)"}],
+   "items": [
+     {"type": "labelBand", "at": 6.533, "dur": 0.05, "text": "قدم القربان", "layer": "card", "box": [399, 358, 196, 56], "color": "tagA", "size": 29, "role": "body", "weight": 800,
+      "move": [{"at": 9.78, "y": -70, "dur": 0.55, "ease": "back.out(2.2)"}, {"at": 14.24, "x": -760, "y": -70, "dur": 0.55, "ease": "power2.out"}]},
+     {"type": "captionLines", "at": 6.86, "layer": "card", "mode": "words", "x": 497, "y": 445, "glow": true,
+      "lines": [
+        {"text": "تعتقد أن أحدا غير الله يعلم الغيب", "size": 30, "role": "body", "weight": 700, "from": "capMint", "to": "capMint",
+         "times": [6.86, 7.46, 7.68, 8.08, 8.48, 8.88, 9.28]},
+        {"text": "هذا قربان كامل للشيطان", "size": 48, "role": "body", "weight": 900, "y": 500, "from": "capCream", "to": "text",
+         "times": [10.22, 10.82, 11.45, 12.0]}],
+      "move": [{"at": 9.78, "y": -70, "dur": 0.55, "ease": "back.out(2.2)"}, {"at": 14.24, "x": -760, "y": -70, "dur": 0.55, "ease": "power2.out"}]},
+     {"type": "captionLines", "at": 13.08, "mode": "words", "y": 1076, "out": 14.98,
+      "lines": [{"text": "الشيطان هيرضي عنك ويظبطك", "size": 84, "role": "verse", "weight": 700, "from": "capMint", "to": "text",
+                 "times": [13.08, 13.25, 13.42, 13.60]}]},
+     {"type": "verseBlock", "at": 14.66, "layer": "card", "x": 497, "size": 37,
+      "lines": [
+        {"text": "﴿وَمَا كَانَ اللَّهُ لِيُطْلِعَكُمْ عَلَى الْغَيْبِ﴾", "y": 349, "at": 14.66, "wordGap": 0.16},
+        {"text": "(١٧٩) سورة آل عمران", "kind": "ref", "y": 405, "at": 15.95, "wordGap": 0.25},
+        {"text": "﴿قُل لَّا يَعْلَمُ مَن فِي السَّمَاوَاتِ وَالْأَرْضِ الْغَيْبَ إِلَّا اللَّهُ﴾", "y": 459, "at": 17.45, "wordGap": 0.09},
+        {"text": "(٦٥) سورة النمل", "kind": "ref", "y": 515, "at": 18.32, "wordGap": 0.27}],
+      "move": [{"at": 17.2, "y": -44, "dur": 0.5, "ease": "power2.out"}]}
+   ]}
+ ]
+}

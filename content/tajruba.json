@@ -1,0 +1,423 @@
+{
+  "meta": {
+    "title": "تجربة",
+    "theme": "sham-riyada",
+    "fps": 30,
+    "duration": 54.033
+  },
+  "brand": {
+    "cardTitle": "زينة الحياة الدنيا والباقيات الصالحات",
+    "cardSubtitle": "تأملات قرآنية"
+  },
+  "media": {
+    "voice": {
+      "src": "media/تجربة.m4a",
+      "audio": true
+    },
+    "speaker": {
+      "src": "media/تجربة.mp4"
+    }
+  },
+  "scenes": [
+    {
+      "layout": "card",
+      "from": 0,
+      "to": 17.88,
+      "intro": true,
+      "footage": {
+        "media": "speaker",
+        "offset": 0,
+        "fit": "contain"
+      },
+      "mediaBox": [
+        {
+          "at": 0,
+          "box": "inset"
+        },
+        {
+          "at": 3.08,
+          "box": "insetTall",
+          "dur": 1.1,
+          "ease": "expo.out"
+        },
+        {
+          "at": 12.2,
+          "box": "top",
+          "dur": 0.8,
+          "ease": "back.out(1.2)"
+        }
+      ],
+      "items": [
+        {
+          "type": "hookPill",
+          "at": 0.96,
+          "text": "السلام عليكم ورحمة الله",
+          "variant": "gold",
+          "x": 540,
+          "y": 1160,
+          "size": 82,
+          "out": 3.08
+        },
+        {
+          "type": "verseBlock",
+          "at": 3.08,
+          "out": 12.2,
+          "layer": "card",
+          "x": 499,
+          "y": 245,
+          "size": 29,
+          "lineGap": 58,
+          "wordGap": 0.27,
+          "lines": [
+            {
+              "text": "﴿ وَاضْرِبْ لَهُم مَّثَلَ الْحَيَاةِ الدُّنْيَا كَمَاءٍ",
+              "at": 3.08,
+              "wordGap": 0.22
+            },
+            {
+              "text": "أَنزَلْنَاهُ مِنَ السَّمَاءِ فَاخْتَلَطَ بِهِ نَبَاتُ الْأَرْضِ",
+              "at": 5.56,
+              "wordGap": 0.18
+            },
+            {
+              "text": "فَأَصْبَحَ هَشِيماً تَذْرُوهُ الرِّيَاحُ",
+              "at": 8.8,
+              "wordGap": 0.18
+            },
+            {
+              "text": "وَكَانَ اللَّهُ عَلَىٰ كُلِّ شَيْءٍ مُّقْتَدِراً ﴾",
+              "at": 12.2,
+              "wordGap": 0.2
+            }
+          ]
+        },
+        {
+          "type": "labelBand",
+          "at": 12.2,
+          "out": 17.88,
+          "text": "هذه الحياة زائلة",
+          "box": [
+            180,
+            1080,
+            720,
+            150
+          ],
+          "size": 82,
+          "dur": 1.1,
+          "color": "danger"
+        },
+        {
+          "type": "risePhrase",
+          "at": 14.2,
+          "out": 17.88,
+          "text": "وكل ما فيها",
+          "x": 540,
+          "y": 1300,
+          "size": 106,
+          "color": "phraseYellow",
+          "echo": 1.42,
+          "echoDy": -28
+        }
+      ]
+    },
+    {
+      "layout": "card",
+      "from": 17.88,
+      "to": 28.32,
+      "transitionIn": "flash",
+      "footage": {
+        "media": "speaker",
+        "offset": 17.88
+      },
+      "assembly": [
+        {
+          "at": 17.88,
+          "y": -55,
+          "scale": 1.02,
+          "dur": 0.8
+        }
+      ],
+      "mediaBox": [
+        {
+          "at": 17.88,
+          "box": "insetSmall",
+          "dur": 0.7
+        }
+      ],
+      "items": [
+        {
+          "type": "verseBlock",
+          "at": 17.88,
+          "out": 28.32,
+          "layer": "card",
+          "x": 499,
+          "y": 240,
+          "size": 28,
+          "lineGap": 64,
+          "wordGap": 0.22,
+          "lines": [
+            {
+              "text": "﴿ الْمَالُ وَالْبَنُونَ زِينَةُ الْحَيَاةِ الدُّنْيَا",
+              "at": 17.88,
+              "wordGap": 0.17
+            },
+            {
+              "text": "وَالْبَاقِيَاتُ الصَّالِحَاتُ خَيْرٌ عِندَ رَبِّكَ",
+              "at": 21.48,
+              "wordGap": 0.16
+            },
+            {
+              "text": "ثَوَاباً وَخَيْرٌ أَمَلًا ﴾",
+              "at": 24.68,
+              "wordGap": 0.22
+            }
+          ]
+        },
+        {
+          "type": "kineticPhrase",
+          "at": 21.48,
+          "out": 24.68,
+          "text": "زينة الحياة الدنيا",
+          "x": 540,
+          "y": 1220,
+          "size": 112,
+          "color": "gold",
+          "drift": {
+            "x": 0,
+            "y": -35,
+            "scale": 1.06
+          },
+          "echoes": [
+            1.18
+          ]
+        },
+        {
+          "type": "kineticPhrase",
+          "at": 24.68,
+          "out": 28.32,
+          "text": "والباقيات الصالحات",
+          "x": 540,
+          "y": 1320,
+          "size": 96,
+          "color": "cream",
+          "drift": {
+            "x": 0,
+            "y": -20,
+            "scale": 1.03
+          },
+          "echoes": [
+            1.12
+          ]
+        }
+      ]
+    },
+    {
+      "layout": "card",
+      "from": 28.32,
+      "to": 36.813,
+      "transitionIn": "blurLift",
+      "footage": {
+        "media": "speaker",
+        "offset": 28.32
+      },
+      "assembly": [
+        {
+          "at": 28.32,
+          "y": 180,
+          "dur": 0
+        }
+      ],
+      "mediaBox": [
+        {
+          "at": 28.32,
+          "box": "full",
+          "dur": 0.55
+        },
+        {
+          "at": 33.08,
+          "box": "insetSmall",
+          "dur": 0.75,
+          "ease": "expo.out"
+        }
+      ],
+      "items": [
+        {
+          "type": "labelBand",
+          "at": 28.32,
+          "out": 33.08,
+          "text": "السعي وراء بناء البيوت",
+          "box": [
+            150,
+            1080,
+            780,
+            150
+          ],
+          "size": 76,
+          "dur": 1.2,
+          "color": "tagA"
+        },
+        {
+          "type": "captionLines",
+          "at": 30.52,
+          "out": 33.08,
+          "y": 1260,
+          "mode": "words",
+          "lines": [
+            {
+              "text": "وتحصيل الأموال",
+              "size": 88,
+              "role": "body",
+              "weight": 800,
+              "times": [
+                30.52,
+                31.2
+              ]
+            }
+          ]
+        },
+        {
+          "type": "calloutPill",
+          "at": 33.08,
+          "out": 36.813,
+          "text": "تفويت العمل للآخرة",
+          "box": [
+            150,
+            1090,
+            780,
+            170
+          ],
+          "size": 78,
+          "color": "danger",
+          "dur": 1.35
+        },
+        {
+          "type": "shatter",
+          "at": 33.08,
+          "breakAt": 34.8,
+          "text": "سيذهب عنك",
+          "x": 540,
+          "y": 1320,
+          "size": 118,
+          "color": "phraseYellow",
+          "slices": 12,
+          "seed": 7
+        }
+      ]
+    },
+    {
+      "layout": "card",
+      "from": 36.813,
+      "to": 46.88,
+      "transitionIn": "lightLeak",
+      "footage": {
+        "media": "speaker",
+        "offset": 36.813
+      },
+      "assembly": [
+        {
+          "at": 36.813,
+          "y": -30,
+          "dur": 0.9
+        }
+      ],
+      "mediaBox": [
+        {
+          "at": 36.813,
+          "box": "insetSmall",
+          "dur": 0.8
+        }
+      ],
+      "items": [
+        {
+          "type": "verseBlock",
+          "at": 36.813,
+          "out": 46.88,
+          "layer": "card",
+          "x": 499,
+          "y": 248,
+          "size": 29,
+          "lineGap": 68,
+          "wordGap": 0.19,
+          "lines": [
+            {
+              "text": "﴿ وَيَوْمَ نُسَيِّرُ الْجِبَالَ وَتَرَى الْأَرْضَ بَارِزَةً",
+              "at": 36.813,
+              "wordGap": 0.16
+            },
+            {
+              "text": "وَحَشَرْنَاهُمْ فَلَمْ نُغَادِرْ مِنْهُمْ أَحَداً ﴾",
+              "at": 39.48,
+              "wordGap": 0.17
+            }
+          ]
+        },
+        {
+          "type": "glassPanel",
+          "at": 42.28,
+          "out": 46.88,
+          "box": [
+            145,
+            1030,
+            790,
+            520
+          ],
+          "blur": 8,
+          "drawDur": 1.2,
+          "eraseDur": 1.8,
+          "line": "line"
+        },
+        {
+          "type": "captionRow",
+          "at": 43.1,
+          "out": 46.88,
+          "text": "خاتمة العزة والآخرة",
+          "y": 1160,
+          "side": "right",
+          "dur": 2.2,
+          "size": 64,
+          "petals": 8
+        }
+      ]
+    },
+    {
+      "layout": "full",
+      "from": 46.88,
+      "to": 54.033,
+      "transitionIn": "flash",
+      "footage": {
+        "media": "speaker",
+        "offset": 46.88,
+        "fit": "contain"
+      },
+      "items": [
+        {
+          "type": "risePhrase",
+          "at": 46.88,
+          "out": 51.12,
+          "text": "تصير الجبال هباءً منثوراً",
+          "x": 540,
+          "y": 1080,
+          "size": 112,
+          "color": "phraseYellow",
+          "echo": 1.55,
+          "echoDy": -38,
+          "layer": "overlay"
+        },
+        {
+          "type": "wordFade",
+          "at": 51.12,
+          "out": 54.033,
+          "text": "فما بالك بمن على الأرض من بيوت وأموال وسيارات",
+          "x": 540,
+          "y": 1120,
+          "size": 78,
+          "color": "cream",
+          "stagger": 0.22,
+          "dur": 0.55,
+          "dx": 28,
+          "layer": "overlay"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{"meta":{"title":"demo islamic","fps":30,"duration":20,
+  "gallery":[[1.2,"verseBlock typing"],[4.5,"verseBlock highlight"],[7.3,"documentCard fly"],[9.6,"hadithPanel"],[12.5,"hadith + band"],[15.6,"documentCard flip"],[18.6,"hadith exit"]]},
+ "brand":{"cardTitle":"عنوان الحلقة يظهر هنا في شريط البطاقة","cardSubtitle":"اسم الدورة"},
+ "media":{"card":{"src":"media/sample/c012_footage.mp4"},"doc":{"src":"media/sample/c010_document.png"},"doc2":{"src":"media/sample/c004_document.png"},"medallion":{"src":"media/sample/medallion.png"}},
+ "scenes":[
+  {"layout":"card","from":0,"to":6,"footage":{"media":"card","offset":0},"mediaBox":[{"at":0,"box":"top"}],"assembly":[{"at":0,"y":222,"dur":0}],
+   "items":[{"type":"verseBlock","at":0.2,"x":499,"y":372,"size":30,
+     "lines":[{"text":"﴿هَلْ أُنَبِّئُكُمْ عَلَىٰ مَن تَنَزَّلُ الشَّيَاطِينُ (٢٢١) تَنَزَّلُ عَلَىٰ كُلِّ أَفَّاكٍ أَثِيمٍ (٢٢٢)"},
+              {"text":"يُلْقُونَ السَّمْعَ وَأَكْثَرُهُمْ كَاذِبُونَ (٢٢٣)﴾"},{"text":"سورة الشعراء","kind":"ref"}],
+     "highlights":[{"line":0,"at":1.6,"dur":3.2},{"line":1,"at":4.9,"dur":1.0}]}]},
+  {"layout":"card","from":6,"to":20,"transitionIn":"blurLift","footage":{"media":"card","offset":0},
+   "mediaBox":[{"at":6,"box":"full"},{"at":6.2,"box":[198,57,608,196],"dur":0.5}],"assembly":[{"at":6,"y":262,"dur":0},{"at":6.05,"y":-28,"dur":1.5,"ease":"power3.out"}],
+   "items":[{"type":"documentCard","at":6.37,"image":"doc","highlight":{"at":7.0,"dur":5}},
+            {"type":"hadithPanel","at":6.0,"medallion":"medallion","lines":["- من اقتبس عِلمًا","من النُّــجومِ اقتبس","شُعبةً من السِّحرِ زاد ما زاد"],"band":{"line":2,"at":10.2,"dur":3},"out":16.8},
+            {"type":"documentCard","at":14.3,"image":"doc2","entry":"flip","box":[153,332,695,150],"out":17.5}]}
+ ]}

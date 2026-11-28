@@ -1,0 +1,47 @@
+{
+ "name": "sham-riyada",
+ "label": "مدارس شام الريادة",
+ "colors": {
+  "bg": "#0b2a1e", "bgGlow1": "#16543b", "bgGlow2": "#148051", "bgDark": "#061a12",
+  "pattern": "#8cffcf",
+  "starSmall": "#f8e1b4", "starSmallGlow": "rgba(255,207,110,.55)", "starBig": "#b9ddce", "starBigGlow": "rgba(190,240,219,.45)",
+  "primary": "#16543b", "primary2": "#148051", "primaryBright": "#00aa5d", "primaryDeep": "#0f4430",
+  "frame": "#f8b425", "frameGlow": "rgba(248,180,37,.45)",
+  "accent": "#f8b425", "accent2": "#ef9f35",
+  "danger": "#ec432c", "danger2": "#bc2023",
+  "cream": "#f5fcf5", "text": "#ffffff", "textSoft": "#e9f5ee", "ink": "#16543b",
+  "titleBar": "#f8b425", "titleBarText": "#16543b",
+  "badgeBg": "#ffffff", "badgeBg2": "#f5fcf5", "badgeText": "#16543b",
+  "tagA": "#148051", "tagA2": "#00aa5d", "tagB": "#ef9f35", "tagB2": "#f8b425",
+  "capMint": "#d9f7e8", "capCream": "#fbf3df",
+  "phraseGold": "#fde7a6", "phraseGold2": "#f8b425", "phraseGlow": "rgba(248,180,37,.6)",
+  "phrasePink": "#f0a8a2", "phraseEcho": "rgba(236,67,44,.4)", "phraseYellow": "#f8c95a",
+  "highlight": "rgba(0,170,93,.55)", "highlightMark": "#9fe8c3",
+  "verseText": "#ffffff", "verseRef": "#9be7bf", "verseGlow": "rgba(0,170,93,.6)", "verseBand": "rgba(248,180,37,.45)",
+  "glow": "rgba(248,180,37,.45)", "glowCool": "rgba(0,200,120,.5)",
+  "line": "#fffaf0", "lineGlow": "rgba(255,240,200,.55)",
+  "panelDark": "rgba(5,24,16,.62)", "ambient": "rgba(248,180,37,.16)",
+  "quoteText": "#fbd56a",
+  "wash": "#fbf3df",
+  "noteBox": "#fdf3da", "notePlate": "#fffdf8", "noteBar": "#16543b", "noteBarText": "#f8b425", "noteTile": "#ffffff", "noteText": "#16543b",
+  "dot": "#f8b425", "rule": "#f8e1b4",
+  "glass": "rgba(255,255,255,.06)",
+  "arc": "#9be7bf",
+  "connector": "#ffffff",
+  "placeholderA": "#1a352a", "placeholderB": "#204133", "placeholderText": "#9fe6c8"
+ },
+ "fonts": {
+  "faces": "fonts/faces.json",
+  "display": {"family": "KaffBlack"},
+  "body": {"family": "Kaff"},
+  "verse": {"family": "KaffN"},
+  "kufi": {"family": "KaffBlack"}
+ },
+ "logos": {
+  "badge": "logos/emblem.svg",
+  "badgeCaption": "مدارس شام الريادة",
+  "cardLogo": "logos/name_ar_white.svg",
+  "mark": "logos/sparkle.svg"
+ },
+ "decor": {"pattern": "logos/rings.svg", "patternOpacity": 0.07, "smallStar": true, "bigStar": true, "badgeStyle": "tile"}
+}
