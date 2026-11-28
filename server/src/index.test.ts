@@ -322,5 +322,17 @@ describe('@video-editor/server — round-trip, live sync (< 1s), conflict & view
     // Blocked directory outside allowed asset roots
     const forbiddenRes = await fetch(`${server.url}/assets/content/sample.json`);
     expect(forbiddenRes.status).toBe(403);
+
+    // HTTP Range requests (206 Partial Content) for smooth video seeking & playback
+    const rangeRes = await fetch(`${server.url}/assets/engine/core.js`, {
+      headers: { Range: 'bytes=0-63' },
+    });
+    expect(rangeRes.status).toBe(206);
+    expect(rangeRes.headers.get('accept-ranges')).toBe('bytes');
+    expect(rangeRes.headers.get('content-range')).toMatch(/^bytes 0-63\/\d+$/);
+    const partialBytes = await rangeRes.arrayBuffer();
+    expect(partialBytes.byteLength).toBe(64);
+    expect(viewerHtml).toContain('scene-chip.active');
+    expect(viewerHtml).toContain('updateActiveScene');
   });
 });

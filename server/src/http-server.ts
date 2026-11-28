@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -313,8 +314,8 @@ export async function startLocalSyncServer(
           return;
         }
 
-        // 7. Static project assets: GET /assets/<allowedRoot>/...
-        if (method === 'GET' && pathname.startsWith('/assets/')) {
+        // 7. Static project assets with HTTP Range support (206 Partial Content for smooth video seeking)
+        if ((method === 'GET' || method === 'HEAD') && pathname.startsWith('/assets/')) {
           const relAsset = pathname.slice('/assets/'.length);
           const firstSeg = relAsset.split('/')[0] ?? '';
           if (!ALLOWED_ASSET_ROOTS.has(firstSeg)) {
@@ -322,13 +323,78 @@ export async function startLocalSyncServer(
             return;
           }
           const safeFile = resolveSafePath(projectRoot, relAsset);
-          const data = await fsp.readFile(safeFile);
+          const stat = await fsp.stat(safeFile);
+          if (!stat.isFile()) {
+            sendJson(res, 404, { error: 'الملف غير موجود' });
+            return;
+          }
           const ext = path.extname(safeFile).toLowerCase();
+          const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+          const rangeHeader = req.headers.range;
+
+          if (rangeHeader && stat.size > 0) {
+            const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+            if (!match) {
+              res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+              res.end();
+              return;
+            }
+            const startStr = match[1]!;
+            const endStr = match[2]!;
+            let start = startStr ? Number.parseInt(startStr, 10) : 0;
+            let end = endStr ? Number.parseInt(endStr, 10) : stat.size - 1;
+            if (!startStr && endStr) {
+              const suffixLen = Number.parseInt(endStr, 10);
+              start = Math.max(0, stat.size - suffixLen);
+              end = stat.size - 1;
+            }
+            if (
+              Number.isNaN(start) ||
+              Number.isNaN(end) ||
+              start < 0 ||
+              end < start ||
+              start >= stat.size
+            ) {
+              res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+              res.end();
+              return;
+            }
+            end = Math.min(end, stat.size - 1);
+            const chunkSize = end - start + 1;
+            res.writeHead(206, {
+              'Content-Type': contentType,
+              'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+              'Accept-Ranges': 'bytes',
+              'Content-Length': String(chunkSize),
+              'Cache-Control': 'no-cache',
+            });
+            if (method === 'HEAD') {
+              res.end();
+              return;
+            }
+            const stream = fs.createReadStream(safeFile, { start, end });
+            stream.on('error', () => {
+              if (!res.writableEnded) res.end();
+            });
+            stream.pipe(res);
+            return;
+          }
+
           res.writeHead(200, {
-            'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream',
+            'Content-Type': contentType,
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(stat.size),
             'Cache-Control': 'no-cache',
           });
-          res.end(data);
+          if (method === 'HEAD') {
+            res.end();
+            return;
+          }
+          const stream = fs.createReadStream(safeFile);
+          stream.on('error', () => {
+            if (!res.writableEnded) res.end();
+          });
+          stream.pipe(res);
           return;
         }
 
