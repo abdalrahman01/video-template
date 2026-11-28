@@ -1,0 +1,4691 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sham-alriyada.local/schemas/video-content.v1.schema.json",
+  "title": "Sham Al-Riyada Video Content (v1)",
+  "description": "ملف محتوى فيديو قالب شام الريادة (مصدر الحقيقة الوحيد)",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "مرجع مخطط JSON Schema للإكمال التلقائي",
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "description": "إصدار مخطط المحتوى (الحالي: 1)",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1
+    },
+    "meta": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "sham-riyada",
+            "ababil"
+          ],
+          "description": "هوية القالب (sham-riyada أو ababil)"
+        },
+        "fps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "aspectRatio": {
+          "type": "string",
+          "enum": [
+            "9:16",
+            "16:9"
+          ],
+          "description": "نسبة أبعاد الفيديو (9:16 عمودي أو 16:9 أفقي)"
+        },
+        "width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "height": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "gallery": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "لقطة معاينة في المعرض [الزمن بالثواني، التسمية]"
+          }
+        }
+      },
+      "required": [
+        "title",
+        "duration"
+      ],
+      "additionalProperties": false,
+      "description": "البيانات الأساسية للفيديو (العنوان، الهوية، الإطارات، المدة، المقاس)"
+    },
+    "brand": {
+      "type": "object",
+      "properties": {
+        "cardTitle": {
+          "type": "string"
+        },
+        "cardSubtitle": {
+          "type": "string"
+        },
+        "badgeTitle": {
+          "type": "string"
+        },
+        "badgeSub": {
+          "type": "string"
+        },
+        "cardLogo": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "description": "نصوص الهوية المعروضة على البطاقة والشارة"
+    },
+    "media": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "src": {
+            "type": "string",
+            "minLength": 1
+          },
+          "audio": {
+            "type": "boolean"
+          },
+          "audioOffset": {
+            "type": "number",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src"
+        ],
+        "additionalProperties": false,
+        "description": "تعريف ملف وسيط (فيديو أو صورة أو صوت) داخل مجلد المشروع"
+      }
+    },
+    "scenes": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "card",
+              "full"
+            ],
+            "description": "تخطيط المشهد (card أو full)"
+          },
+          "from": {
+            "type": "number",
+            "minimum": 0
+          },
+          "to": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "intro": {
+            "type": "boolean"
+          },
+          "badge": {
+            "type": "boolean"
+          },
+          "transitionIn": {
+            "type": "string",
+            "enum": [
+              "cut",
+              "flash",
+              "whiteFrame",
+              "lightLeak",
+              "blurLift"
+            ],
+            "description": "نوع الانتقال عند بداية المشهد"
+          },
+          "footage": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "media": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "معرّف وسيط معرّف في media أو مسار ملف وسيط"
+                  },
+                  "at": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "offset": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "fit": {
+                    "type": "string",
+                    "enum": [
+                      "cover",
+                      "contain",
+                      "fill"
+                    ],
+                    "description": "طريقة ملاءمة الفيديو داخل الإطار"
+                  },
+                  "focus": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                },
+                "required": [
+                  "media"
+                ],
+                "additionalProperties": false,
+                "description": "مقطع فيديو مربوط بالمشهد"
+              },
+              {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "media": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "معرّف وسيط معرّف في media أو مسار ملف وسيط"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "offset": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "fit": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "contain",
+                        "fill"
+                      ],
+                      "description": "طريقة ملاءمة الفيديو داخل الإطار"
+                    },
+                    "focus": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "media"
+                  ],
+                  "additionalProperties": false,
+                  "description": "مقطع فيديو مربوط بالمشهد"
+                }
+              }
+            ]
+          },
+          "mediaBox": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "box": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "full",
+                        "inset",
+                        "insetSmall",
+                        "insetTall",
+                        "wide",
+                        "top"
+                      ],
+                      "description": "قالب جاهز لمربع الفيديو داخل البطاقة"
+                    },
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "مستطيل [x, y, width, height] بالبكسل"
+                    }
+                  ]
+                },
+                "dur": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 30
+                },
+                "ease": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                },
+                "radius": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 200
+                }
+              },
+              "required": [
+                "at",
+                "box"
+              ],
+              "additionalProperties": false,
+              "description": "مفتاح حركة لمربع الفيديو داخل البطاقة"
+            }
+          },
+          "assembly": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "y": {
+                  "type": "number"
+                },
+                "scale": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 5
+                },
+                "dur": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 30
+                },
+                "ease": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                }
+              },
+              "required": [
+                "at"
+              ],
+              "additionalProperties": false,
+              "description": "مفتاح حركة لمجموعة الشارة والبطاقة"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "hookPill"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 400
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "pill",
+                        "gold"
+                      ]
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "pad": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 300
+                    },
+                    "swoosh": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "text"
+                  ],
+                  "additionalProperties": false,
+                  "description": "شريط خطّاف ملون أو نص ذهبي ينكشف من اليمين لليسار"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "tagPair"
+                    },
+                    "right": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "image": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "معرّف وسيط معرّف في media أو مسار ملف وسيط"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "left": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "image": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "معرّف وسيط معرّف في media أو مسار ملف وسيط"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "center": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "small": {
+                              "type": "string"
+                            },
+                            "big": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "hub": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "إحداثي ثنائي الأبعاد [x, y] بالبكسل"
+                    },
+                    "colorRight": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "colorLeft": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 300
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "description": "بطاقتان متقابلتان مع صور وروابط متقطعة ونص وسطي اختياري"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "captionLines"
+                    },
+                    "lines": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "size": {
+                            "type": "number",
+                            "minimum": 12,
+                            "maximum": 300
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "gap": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 500
+                          },
+                          "from": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                          },
+                          "to": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                          },
+                          "dir": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "role": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دور الخط من الهوية (display/body/verse/kufi) أو اسم خط مخصص"
+                          },
+                          "weight": {
+                            "type": "integer",
+                            "minimum": 100,
+                            "maximum": 900
+                          },
+                          "scaleX": {
+                            "type": "number",
+                            "minimum": 0.2,
+                            "maximum": 4
+                          },
+                          "scaleY": {
+                            "type": "number",
+                            "minimum": 0.2,
+                            "maximum": 4
+                          },
+                          "maxWidth": {
+                            "type": "number",
+                            "minimum": 50,
+                            "maximum": 2000
+                          },
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "softWipe",
+                              "words",
+                              "clip"
+                            ]
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0.01,
+                            "maximum": 30
+                          },
+                          "times": {
+                            "type": "array",
+                            "items": {
+                              "type": "number",
+                              "minimum": 0
+                            }
+                          },
+                          "wordGap": {
+                            "type": "number",
+                            "minimum": 0.01,
+                            "maximum": 10
+                          }
+                        },
+                        "required": [
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "softWipe",
+                        "words",
+                        "clip"
+                      ]
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "gap": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 500
+                    },
+                    "stagger": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 30
+                    },
+                    "lag": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 500
+                    },
+                    "glow": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "lines"
+                  ],
+                  "additionalProperties": false,
+                  "description": "أسطر تعليق نصية تنكشف بالمسح الناعم أو كلمة بكلمة أو بالقص"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "kineticPhrase"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 400
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "نمط تدرج العبارة أو رمز لون من الهوية أو لون CSS مخصص"
+                    },
+                    "drift": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        },
+                        "scale": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 5
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "echoes": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": 0.5,
+                        "maximum": 5
+                      }
+                    },
+                    "maxWidth": {
+                      "type": "number",
+                      "minimum": 50,
+                      "maximum": 2000
+                    },
+                    "hold": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 120
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "text"
+                  ],
+                  "additionalProperties": false,
+                  "description": "عبارة كبيرة متدرجة تصعد من التمويه مع انجراف بطيء ونسخ صدى"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "risePhrase"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 400
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "echo": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 5
+                    },
+                    "echoDy": {
+                      "type": "number",
+                      "minimum": -500,
+                      "maximum": 500
+                    },
+                    "scaleX": {
+                      "type": "number",
+                      "minimum": 0.2,
+                      "maximum": 4
+                    },
+                    "scaleY": {
+                      "type": "number",
+                      "minimum": 0.2,
+                      "maximum": 4
+                    },
+                    "maxWidth": {
+                      "type": "number",
+                      "minimum": 50,
+                      "maximum": 2000
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "text"
+                  ],
+                  "additionalProperties": false,
+                  "description": "عبارة تصعد من الأسفل مع صدى كبير خافت وخروج سريع"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "cardWords"
+                    },
+                    "words": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "size": {
+                            "type": "number",
+                            "minimum": 12,
+                            "maximum": 400
+                          }
+                        },
+                        "required": [
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 400
+                    },
+                    "gap": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 30
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "rise": {
+                      "type": "number",
+                      "minimum": -200,
+                      "maximum": 200
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "words"
+                  ],
+                  "additionalProperties": false,
+                  "description": "كلمات بارزة تنبثق داخل البطاقة مع ارتفاع خفيف"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "wordFade"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "groups": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "stagger": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 30
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 400
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "dx": {
+                      "type": "number",
+                      "minimum": -500,
+                      "maximum": 500
+                    },
+                    "shadow": {
+                      "type": "string"
+                    },
+                    "scaleX": {
+                      "type": "number",
+                      "minimum": 0.2,
+                      "maximum": 4
+                    },
+                    "scaleY": {
+                      "type": "number",
+                      "minimum": 0.2,
+                      "maximum": 4
+                    },
+                    "maxWidth": {
+                      "type": "number",
+                      "minimum": 50,
+                      "maximum": 2000
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "description": "كلمات أو مجموعات تظهر تدريجياً مع انزلاق جانبي"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "labelBand"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "box": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "مستطيل [x, y, width, height] بالبكسل"
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "reveal",
+                        "center"
+                      ]
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 400
+                    },
+                    "role": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "دور الخط من الهوية (display/body/verse/kufi) أو اسم خط مخصص"
+                    },
+                    "weight": {
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 900
+                    },
+                    "textColor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "text"
+                  ],
+                  "additionalProperties": false,
+                  "description": "شريط عنوان ملون ينكشف من اليمين أو يتوسع من المنتصف"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "captionRow"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "side": {
+                      "type": "string",
+                      "enum": [
+                        "right",
+                        "left"
+                      ]
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 300
+                    },
+                    "dot": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "rule": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "petals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 32
+                    },
+                    "x0": {
+                      "type": "number"
+                    },
+                    "x1": {
+                      "type": "number"
+                    },
+                    "color": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scaleX": {
+                      "type": "number",
+                      "minimum": 0.2,
+                      "maximum": 4
+                    },
+                    "scaleY": {
+                      "type": "number",
+                      "minimum": 0.2,
+                      "maximum": 4
+                    },
+                    "fit": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "text"
+                  ],
+                  "additionalProperties": false,
+                  "description": "نقطة وخط يمتد منها مع ظهور الكلمات تباعاً"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "openBox"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "h": {
+                      "type": "number",
+                      "minimum": 20,
+                      "maximum": 1000
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 400
+                    },
+                    "width": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 20,
+                          "maximum": 2000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "textColor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "lead": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10
+                    },
+                    "scaleX": {
+                      "type": "number",
+                      "minimum": 0.2,
+                      "maximum": 4
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "text"
+                  ],
+                  "additionalProperties": false,
+                  "description": "صندوق يفتح من المنتصف بوميض أبيض ثم لون الهوية لكشف النص"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "verseBlock"
+                    },
+                    "lines": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "ayah",
+                              "ref"
+                            ]
+                          },
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "wordGap": {
+                            "type": "number",
+                            "minimum": 0.01,
+                            "maximum": 10
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 200
+                    },
+                    "refSize": {
+                      "type": "number",
+                      "minimum": 10,
+                      "maximum": 200
+                    },
+                    "lineGap": {
+                      "type": "number",
+                      "minimum": 10,
+                      "maximum": 300
+                    },
+                    "wordGap": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 10
+                    },
+                    "maxWidth": {
+                      "type": "number",
+                      "minimum": 50,
+                      "maximum": 2000
+                    },
+                    "highlights": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "line": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0.01,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "lines"
+                  ],
+                  "additionalProperties": false,
+                  "description": "كتلة آيات قرآنية تظهر كلمة بكلمة مع سطر مرجع وتظليل متتابع"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "hadithPanel"
+                    },
+                    "lines": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "text": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "at": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "x": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "text"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "medallion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "معرّف وسيط معرّف في media أو مسار ملف وسيط"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "top": {
+                      "type": "number"
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 300
+                    },
+                    "band": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "line": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "at": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "dur": {
+                              "type": "number",
+                              "minimum": 0.01,
+                              "maximum": 60
+                            }
+                          },
+                          "required": [
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "exit": {
+                      "type": "string",
+                      "enum": [
+                        "slide",
+                        "fade"
+                      ]
+                    },
+                    "wordGap": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 10
+                    },
+                    "lineGap": {
+                      "type": "number",
+                      "minimum": 20,
+                      "maximum": 400
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "lines"
+                  ],
+                  "additionalProperties": false,
+                  "description": "لوحة حديث شريف بميدالية وإطار ذهبي ونجوم ثمانية وشريط تمييز"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "documentCard"
+                    },
+                    "image": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "معرّف وسيط معرّف في media أو مسار ملف وسيط"
+                    },
+                    "box": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "مستطيل [x, y, width, height] بالبكسل"
+                    },
+                    "entry": {
+                      "type": "string",
+                      "enum": [
+                        "fly",
+                        "flip"
+                      ]
+                    },
+                    "highlight": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "y": {
+                              "type": "number"
+                            },
+                            "h": {
+                              "type": "number",
+                              "minimum": 1,
+                              "maximum": 500
+                            },
+                            "at": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "dur": {
+                              "type": "number",
+                              "minimum": 0.01,
+                              "maximum": 60
+                            },
+                            "ease": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                            },
+                            "from": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "to": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            }
+                          },
+                          "required": [
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "exit": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "fade"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "image"
+                  ],
+                  "additionalProperties": false,
+                  "description": "بطاقة وثيقة أو صفحة تدخل بالطيران أو الانقلاب مع قلم تظليل"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "arcWords"
+                    },
+                    "center": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "إحداثي ثنائي الأبعاد [x, y] بالبكسل"
+                    },
+                    "rx": {
+                      "type": "number",
+                      "minimum": 10,
+                      "maximum": 2000
+                    },
+                    "ry": {
+                      "type": "number",
+                      "minimum": 10,
+                      "maximum": 2000
+                    },
+                    "span": {
+                      "type": "number",
+                      "minimum": 5,
+                      "maximum": 180
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "words": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "size": {
+                            "type": "number",
+                            "minimum": 12,
+                            "maximum": 300
+                          },
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "dot": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "description": "قوس متقطع فوق الشارة مع نقطة متحركة وكلمات حول القوس"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "dashedConnector"
+                    },
+                    "points": {
+                      "minItems": 2,
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "description": "إحداثي ثنائي الأبعاد [x, y] بالبكسل"
+                      }
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "dash": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "width": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 60
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "ends": {
+                      "type": "boolean"
+                    },
+                    "ease": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "points"
+                  ],
+                  "additionalProperties": false,
+                  "description": "رابط منحنٍ متقطع يُرسم تدريجياً عبر نقاط محددة"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "noteCard"
+                    },
+                    "heading": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "bar": {
+                      "type": "string"
+                    },
+                    "tiles": {
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "box": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "مستطيل [x, y, width, height] بالبكسل"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "description": "بطاقة ملاحظة بأيقونة وعنوان وشريط مؤشر وثلاثة مربعات"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "windowOutline"
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "x0": {
+                      "type": "number"
+                    },
+                    "x1": {
+                      "type": "number"
+                    },
+                    "top": {
+                      "type": "number"
+                    },
+                    "legEnd": {
+                      "type": "number"
+                    },
+                    "radius": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 200
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "width": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 60
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "description": "إطار نافذة دائري الزوايا يُرسم تدريجياً مع تلاشي الساقين"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "glassPanel"
+                    },
+                    "box": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "مستطيل [x, y, width, height] بالبكسل"
+                    },
+                    "blur": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "drawDur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "eraseDur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "line": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "description": "لوح زجاجي مصنفر مع حد أبيض يُرسم حوله ويُمسح عند الخروج"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "spinner"
+                    },
+                    "image": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "معرّف وسيط معرّف في media أو مسار ملف وسيط"
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 10,
+                      "maximum": 1500
+                    },
+                    "speed": {
+                      "type": "number",
+                      "minimum": -720,
+                      "maximum": 720
+                    },
+                    "angle": {
+                      "type": "number",
+                      "minimum": -360,
+                      "maximum": 360
+                    },
+                    "fade": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10
+                    },
+                    "flicker": {
+                      "type": "boolean"
+                    },
+                    "glow": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "image"
+                  ],
+                  "additionalProperties": false,
+                  "description": "صورة دائرية تدور باستمرار مع توهج ووميض اختياري"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "shatter"
+                    },
+                    "breakAt": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "image": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "معرّف وسيط معرّف في media أو مسار ملف وسيط"
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 400
+                    },
+                    "w": {
+                      "type": "number",
+                      "minimum": 10,
+                      "maximum": 1920
+                    },
+                    "h": {
+                      "type": "number",
+                      "minimum": 10,
+                      "maximum": 1920
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "slices": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "maximum": 30
+                    },
+                    "seed": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "fadeIn": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "breakAt"
+                  ],
+                  "additionalProperties": false,
+                  "description": "نص أو صورة تظهر ثم تتحطم إلى شرائح متساقطة"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "calloutPill"
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "box": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "مستطيل [x, y, width, height] بالبكسل"
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 12,
+                      "maximum": 300
+                    },
+                    "color": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "رمز لون من الهوية (مفضل) أو قيمة لون CSS مخصصة"
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "text"
+                  ],
+                  "additionalProperties": false,
+                  "description": "كبسولة نداء بارزة مع خط زاوية وحلقة ونجمة دوّارة"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "معرّف ثابت وفريد للمشهد أو العنصر"
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "وقت ظهور العنصر بالثواني"
+                    },
+                    "out": {
+                      "description": "وقت اختفاء العنصر بالثواني (null للبقاء حتى نهاية المشهد)",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "wordRef": {
+                      "type": "object",
+                      "properties": {
+                        "wordIndex": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "فهرس الكلمة في ملف الكلمات"
+                        },
+                        "offset": {
+                          "description": "إزاحة زمنية بالثواني عن بداية الكلمة",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wordIndex"
+                      ],
+                      "additionalProperties": false,
+                      "description": "ربط توقيت العنصر بكلمة محددة في التفريغ الصوتي"
+                    },
+                    "layer": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "card",
+                        "cardTop",
+                        "stage",
+                        "overlay",
+                        "full"
+                      ],
+                      "description": "طبقة العرض داخل المشهد"
+                    },
+                    "slot": {
+                      "type": "string",
+                      "enum": [
+                        "underCard",
+                        "underCard2",
+                        "underCard3",
+                        "bottom",
+                        "top",
+                        "center",
+                        "inCard",
+                        "inCardLow"
+                      ],
+                      "description": "الموضع المسمّى الجاهز للعنصر"
+                    },
+                    "move": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "dur": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60
+                          },
+                          "ease": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "دالة التسارع في GSAP مثل power2.out أو expo.out أو back.out(1.3)"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "additionalProperties": false,
+                        "description": "مفتاح حركة لنقل العنصر على المسرح"
+                      }
+                    },
+                    "style": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "pictureCard"
+                    },
+                    "image": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "معرّف وسيط معرّف في media أو مسار ملف وسيط"
+                    },
+                    "box": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "مستطيل [x, y, width, height] بالبكسل"
+                    },
+                    "entry": {
+                      "type": "string",
+                      "enum": [
+                        "slideDown",
+                        "fade",
+                        "zoom"
+                      ]
+                    },
+                    "dur": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 30
+                    },
+                    "radius": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 200
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "type",
+                    "image"
+                  ],
+                  "additionalProperties": false,
+                  "description": "صورة مؤطّرة بإطار الهوية تدخل بالانزلاق أو التلاشي أو التكبير"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "layout",
+          "from"
+        ],
+        "additionalProperties": false,
+        "description": "مشهد زمني يحتوي على لقطات وعناصر رسومية"
+      }
+    }
+  },
+  "required": [
+    "meta",
+    "scenes"
+  ],
+  "additionalProperties": false
+}
