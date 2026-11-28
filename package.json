@@ -13,8 +13,9 @@
     "editor"
   ],
   "scripts": {
-    "build": "npm run build --workspace=@video-editor/schema && npm run build --workspace=@video-editor/server",
-    "dev:viewer": "npm run build && node server/dist/cli.js",
+    "build": "npm run build --workspace=@video-editor/schema && npm run build --workspace=@video-editor/server && npm run build --workspace=@video-editor/editor",
+    "dev:viewer": "npm run build --workspace=@video-editor/schema && npm run build --workspace=@video-editor/server && node server/dist/cli.js",
+    "dev:editor": "npm run dev --workspace=@video-editor/editor",
     "pretest": "npm run build --workspace=@video-editor/schema",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint schema server editor",
