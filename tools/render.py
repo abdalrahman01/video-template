@@ -29,6 +29,10 @@ async def main():
         await pg.wait_for_function('window.__video && window.__video.__isReady===undefined ? !!window.__video : true', timeout=20000)
         await pg.evaluate('window.__video.ready.then(()=>window.__rdy=1)')
         await pg.wait_for_function('window.__rdy===1', timeout=120000)
+        stage = await pg.evaluate('window.__video.stage || {width:1080,height:1920}')
+        if stage.get('width', 1080) != 1080 or stage.get('height', 1920) != 1920:
+            await pg.set_viewport_size({'width': int(stage['width']), 'height': int(stage['height'])})
+            await pg.evaluate('window.Engine && window.Engine.fit && window.Engine.fit()')
         dur = await pg.evaluate('window.__video.duration')
         audio = await pg.evaluate('window.__video.audio')
         t1 = min(a.t1 if a.t1 is not None else dur, dur)

@@ -80,6 +80,10 @@ def font_css_faces_adjust(css, tdir, theme):
 def validate(content, comps_src):
     """Light checks with readable messages (Arabic + English)."""
     warn = []
+    meta = content.get('meta') or {}
+    aspect = meta.get('aspect') or meta.get('aspectRatio')
+    if aspect and aspect not in ('9:16', '16:9'):
+        warn.append(f'meta.aspect="{aspect}" غير مدعوم / unsupported (use "9:16" or "16:9")')
     known = set(re.findall(r"Lib\.register\('([A-Za-z0-9_]+)'", comps_src))
     media = content.get('media') or {}
     last = 0
@@ -123,7 +127,7 @@ def main():
     for w in validate(content, comps): print('  ! ' + w)
     cvars = ';'.join(f'--c-{k}:{v}' for k, v in theme['colors'].items())
     fvars = ';'.join(f"--f-{r}:'{fam}',sans-serif" for r, fam in fams.items())
-    T = {k: theme[k] for k in ('name', 'colors', 'logos', 'decor') if k in theme}
+    T = {k: theme[k] for k in ('name', 'colors', 'logos', 'decor', 'layouts') if k in theme}
     J = lambda o: json.dumps(o, ensure_ascii=False).replace('</', '<\\/')
     html = f'''<!DOCTYPE html>
 <html lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
