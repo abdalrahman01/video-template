@@ -547,8 +547,21 @@ function bindGlobalsOnce() {
 
 E.seek = async function (t) {
   const safeT = Math.max(0, Number(t) || 0);
+  if (playing) {
+    start0 = safeT;
+    clock0 = performance.now();
+    if (audioEl && window.__video && window.__video.audio && window.__video.audio.length) {
+      const a = window.__video.audio[0];
+      audioEl.currentTime = Math.max(0, a.offset + safeT);
+    }
+  }
   render(safeT);
   await syncVideos(safeT, true);
+  if (playing) {
+    start0 = safeT;
+    clock0 = performance.now();
+    syncVideos(safeT, false);
+  }
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 };
 
