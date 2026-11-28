@@ -1,0 +1,12 @@
+# Git LFS tracking for large video and audio assets under media/
+# Existing tracked files remain untouched; new or modified media assets use LFS.
+media/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
+media/**/*.mov filter=lfs diff=lfs merge=lfs -text
+media/**/*.mkv filter=lfs diff=lfs merge=lfs -text
+media/**/*.webm filter=lfs diff=lfs merge=lfs -text
+media/**/*.m4a filter=lfs diff=lfs merge=lfs -text
+media/**/*.mp3 filter=lfs diff=lfs merge=lfs -text
+media/**/*.wav filter=lfs diff=lfs merge=lfs -text
+media/**/*.aac filter=lfs diff=lfs merge=lfs -text
+media/**/*.ogg filter=lfs diff=lfs merge=lfs -text
+media/**/*.flac filter=lfs diff=lfs merge=lfs -text
