@@ -27,3 +27,14 @@ _w2/
 # Editor/IDE
 .vscode/
 .idea/
+
+# Node / TypeScript / Vite / Tests
+node_modules/
+dist/
+.vite/
+.cache/
+coverage/
+playwright-report/
+test-results/
+.env
+.env.local

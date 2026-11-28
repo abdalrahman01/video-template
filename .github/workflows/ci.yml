@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+      - 'fix/**'
+      - 'docs/**'
+      - 'chore/**'
+      - 'refactor/**'
+      - 'test/**'
+      - 'ci/**'
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate-template:
+    name: Validate Template & Themes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate JSON files and theme token parity
+        run: |
+          python3 - <<'PY'
+          import glob
+          import json
+          import sys
+
+          json_files = sorted(
+              glob.glob("content/*.json") + glob.glob("themes/*/theme.json")
+          )
+          if not json_files:
+              print("No JSON files found to validate.", file=sys.stderr)
+              sys.exit(1)
+
+          for path in json_files:
+              with open(path, encoding="utf-8") as fh:
+                  json.load(fh)
+              print(f"OK JSON: {path}")
+
+          with open("themes/sham-riyada/theme.json", encoding="utf-8") as fh:
+              sham = json.load(fh)
+          with open("themes/ababil/theme.json", encoding="utf-8") as fh:
+              ababil = json.load(fh)
+
+          sham_colors = set(sham.get("colors", {}).keys())
+          ababil_colors = set(ababil.get("colors", {}).keys())
+          missing_in_ababil = sorted(sham_colors - ababil_colors)
+          missing_in_sham = sorted(ababil_colors - sham_colors)
+
+          if missing_in_ababil or missing_in_sham:
+              print(f"Missing in ababil: {missing_in_ababil}", file=sys.stderr)
+              print(f"Missing in sham-riyada: {missing_in_sham}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"OK theme color parity: {len(sham_colors)} tokens matched")
+          PY
+
+      - name: Build sample and demo content in both themes
+        run: |
+          set -e
+          for content in content/sample.json content/demo_*.json; do
+            for theme in sham-riyada ababil; do
+              echo "Building $content ($theme)..."
+              python3 -I tools/build.py "$content" --theme "$theme"
+            done
+          done
+
+  web-editor-checks:
+    name: Web Editor & Schema Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for root package.json
+        id: check_pkg
+        run: |
+          if [ -f package.json ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.check_pkg.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        if: steps.check_pkg.outputs.exists == 'true'
+        run: npm ci
+
+      - name: Run typecheck
+        if: steps.check_pkg.outputs.exists == 'true'
+        run: npm run typecheck --if-present
+
+      - name: Run lint
+        if: steps.check_pkg.outputs.exists == 'true'
+        run: npm run lint --if-present
+
+      - name: Run tests
+        if: steps.check_pkg.outputs.exists == 'true'
+        run: npm test --if-present
