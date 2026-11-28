@@ -357,10 +357,19 @@ function syncVideos(t, hard) { const waits = [];
   for (const c of E.videos) { if (c.failed) continue;
     const on = t >= c.from && t < c.to; c.v.style.visibility = on ? 'visible' : 'hidden';
     if (!on) { c._entered = false; if (!c.v.paused) c.v.pause(); continue; }
-    const target = Math.max(0, Math.min(c.offset + (t - c.from) + 0.012, (c.v.duration || 1e9) - 0.02));
+    const rawTarget = c.offset + (t - c.from) + 0.012;
+    const hasDur = Number.isFinite(c.v.duration) && c.v.duration > 0;
+    const atEnd = hasDur && rawTarget >= c.v.duration - 0.03;
+    const target = Math.max(0, hasDur ? Math.min(rawTarget, c.v.duration - 0.02) : rawTarget);
     if (hard) { c._entered = true; waits.push(new Promise(res => { if (Math.abs(c.v.currentTime - target) < 0.002 && c.v.readyState >= 2) return res();
         const done = () => res(); c.v.addEventListener('seeked', done, { once: true }); setTimeout(done, 3000); c.v.currentTime = target; })); }
     else {
+      if (atEnd) {
+        if (!c.v.paused) c.v.pause();
+        if (!c.v.seeking && Math.abs(c.v.currentTime - target) > 0.1) c.v.currentTime = target;
+        c._entered = true;
+        continue;
+      }
       if (!c._entered) {
         c._entered = true;
         if (!c.v.seeking && Math.abs(c.v.currentTime - target) > 0.05) c.v.currentTime = target;
