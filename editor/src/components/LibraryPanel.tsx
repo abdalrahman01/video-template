@@ -10,6 +10,7 @@ import {
   type TransitionType,
 } from '@video-editor/schema';
 import { TRANSITION_LABELS_AR } from '../theme/palettes.js';
+import { COMPONENT_DRAG_MIME } from './timeline/types.js';
 
 type LibraryTab = 'components' | 'transitions' | 'media';
 
@@ -114,9 +115,15 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                     <button
                       key={meta.type}
                       type="button"
+                      draggable
                       className="ed-lib-card"
-                      title={meta.descriptionAr}
+                      title={`${meta.descriptionAr} — انقر للإضافة أو اسحب إلى الخط الزمني`}
                       onClick={() => onAddComponent(meta.type)}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData(COMPONENT_DRAG_MIME, meta.type);
+                        e.dataTransfer.setData('text/plain', meta.type);
+                        e.dataTransfer.effectAllowed = 'copy';
+                      }}
                     >
                       <div className="ed-lib-card-head">
                         <span className="ed-lib-card-title">{meta.labelAr}</span>

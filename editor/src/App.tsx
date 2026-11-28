@@ -20,7 +20,7 @@ import {
 import { LibraryPanel } from './components/LibraryPanel.js';
 import { PropertiesPanel, type SelectionTarget } from './components/PropertiesPanel.js';
 import { StagePreview, type ZoomMode } from './components/StagePreview.js';
-import { TimelineDock } from './components/TimelineDock.js';
+import { TimelineDock, type WordTiming } from './components/TimelineDock.js';
 import type { ActiveWordAnchor } from './components/FieldEditor.js';
 import { THEME_PALETTES } from './theme/palettes.js';
 import { createDefaultItem, createUniqueItemId } from './utils/itemFactory.js';
@@ -34,6 +34,10 @@ export interface EditorAppProps {
   offline?: boolean;
   /** Optional active word anchor (from .words.json in Step 10). */
   selectedWord?: ActiveWordAnchor | null;
+  /** Optional spoken word timings (from content/<clip>.words.json). */
+  words?: readonly WordTiming[];
+  /** Optional normalized audio waveform peaks (0..1). */
+  waveformPeaks?: readonly number[];
   /** Optional callback fired whenever JSON Patch ops are dispatched. */
   onPatchDispatched?: (ops: JsonPatchOp[]) => void;
 }
@@ -84,6 +88,8 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   initialContent = null,
   offline = false,
   selectedWord = null,
+  words = [],
+  waveformPeaks,
   onPatchDispatched,
 }) => {
   const queryClip =
@@ -100,9 +106,16 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   const [playheadTime, setPlayheadTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [selection, setSelection] = useState<SelectionTarget>({ kind: 'none' });
+  const [activeSelectedWord, setActiveSelectedWord] = useState<ActiveWordAnchor | null>(
+    selectedWord,
+  );
   const [syncStatus, setSyncStatus] = useState<'connecting' | 'connected' | 'disconnected'>(
     offline ? 'connected' : 'connecting',
   );
+
+  useEffect(() => {
+    setActiveSelectedWord(selectedWord);
+  }, [selectedWord]);
   const [conflictAlert, setConflictAlert] = useState<string | null>(null);
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>([]);
 
@@ -245,6 +258,40 @@ export const EditorApp: React.FC<EditorAppProps> = ({
       setSelection({ kind: 'item', sceneIdx: activeSceneIdx, itemIdx: existingItems.length });
     },
     [activeSceneIdx, content, dispatchPatch, playheadTime],
+  );
+
+  const handleDropComponentOnTimeline = useCallback(
+    (
+      type: ComponentType,
+      at: number,
+      targetSceneIdx: number,
+      wordAnchor?: ActiveWordAnchor,
+    ) => {
+      if (!content || content.scenes.length === 0) return;
+      const clampedSceneIdx = Math.max(0, Math.min(targetSceneIdx, content.scenes.length - 1));
+      const scene = content.scenes[clampedSceneIdx];
+      if (!scene) return;
+      const id = createUniqueItemId(content, clampedSceneIdx, type);
+      const firstMediaKey = Object.keys(content.media ?? {})[0];
+      const baseItem = createDefaultItem(type, at, id, firstMediaKey);
+      const newItem = wordAnchor
+        ? { ...baseItem, wordRef: { wordIndex: wordAnchor.wordIndex, offset: 0 } }
+        : baseItem;
+      const existingItems = scene.items ?? [];
+
+      const ops: JsonPatchOp[] = scene.items
+        ? [{ op: 'add', path: `/scenes/${clampedSceneIdx}/items/-`, value: newItem }]
+        : [{ op: 'add', path: `/scenes/${clampedSceneIdx}/items`, value: [newItem] }];
+
+      dispatchPatch(ops);
+      if (wordAnchor) {
+        setActiveSelectedWord(wordAnchor);
+      }
+      setSelection({ kind: 'item', sceneIdx: clampedSceneIdx, itemIdx: existingItems.length });
+      setIsPlaying(false);
+      setPlayheadTime(at);
+    },
+    [content, dispatchPatch],
   );
 
   const handleDeleteItem = useCallback(
@@ -431,7 +478,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
           selection={selection}
           theme={theme}
           playheadTime={playheadTime}
-          selectedWord={selectedWord}
+          selectedWord={activeSelectedWord}
           onPatch={dispatchPatch}
           onDeleteItem={handleDeleteItem}
         />
@@ -442,11 +489,17 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         content={content}
         playheadTime={playheadTime}
         selection={selection}
+        words={words}
+        waveformPeaks={waveformPeaks}
+        selectedWord={activeSelectedWord}
         onSelect={setSelection}
         onSeek={(t) => {
           setIsPlaying(false);
           setPlayheadTime(t);
         }}
+        onPatch={dispatchPatch}
+        onSelectWord={setActiveSelectedWord}
+        onDropComponent={handleDropComponentOnTimeline}
       />
     </div>
   );

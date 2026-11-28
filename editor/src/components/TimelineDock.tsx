@@ -1,23 +1,307 @@
-import React from 'react';
-import { COMPONENT_REGISTRY, type VideoContent } from '@video-editor/schema';
-import type { SelectionTarget } from './PropertiesPanel.js';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  COMPONENT_REGISTRY,
+  type ComponentType,
+  type VideoContent,
+} from '@video-editor/schema';
+import type { JsonPatchOp } from '../api/syncClient.js';
+import { TRANSITION_LABELS_AR } from '../theme/palettes.js';
 import { formatTimecode } from '../utils/itemFactory.js';
+import type { ActiveWordAnchor } from './FieldEditor.js';
+import type { SelectionTarget } from './PropertiesPanel.js';
+import {
+  collectFootageSegments,
+  collectKeyframeMarkers,
+  collectTimelineItems,
+  packItemsIntoLanes,
+} from './timeline/lanePacking.js';
+import { collectSnapPoints, snapTime } from './timeline/snapping.js';
+import {
+  DEFAULT_PX_PER_SECOND,
+  MAX_PX_PER_SECOND,
+  MIN_ITEM_DURATION,
+  MIN_PX_PER_SECOND,
+  clamp,
+  clientXToTime,
+  computeRulerStep,
+  deltaClientXToTime,
+  findSceneIndexAtTime,
+  roundTime,
+  timeToPx,
+} from './timeline/timelineMath.js';
+import {
+  COMPONENT_DRAG_MIME,
+  type PackedTimelineItem,
+  type WordTiming,
+} from './timeline/types.js';
+import { WordsWaveformTrack } from './timeline/WordsWaveformTrack.js';
+
+export type { WordTiming } from './timeline/types.js';
 
 export interface TimelineDockProps {
   content: VideoContent | null;
   playheadTime: number;
   selection: SelectionTarget;
+  words?: readonly WordTiming[];
+  waveformPeaks?: readonly number[];
+  selectedWord?: ActiveWordAnchor | null;
+  initialPxPerSecond?: number;
   onSelect: (target: SelectionTarget) => void;
   onSeek: (time: number) => void;
+  onPatch?: (ops: JsonPatchOp[]) => void;
+  onSelectWord?: (word: ActiveWordAnchor) => void;
+  onDropComponent?: (
+    type: ComponentType,
+    at: number,
+    sceneIdx: number,
+    wordAnchor?: ActiveWordAnchor,
+  ) => void;
 }
+
+interface DragPreviewState {
+  readonly id: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+const ITEM_LANE_HEIGHT = 28;
+const ITEM_LANE_GAP = 4;
+const ITEM_LANE_PAD = 4;
 
 export const TimelineDock: React.FC<TimelineDockProps> = ({
   content,
   playheadTime,
   selection,
+  words = [],
+  waveformPeaks,
+  selectedWord = null,
+  initialPxPerSecond = DEFAULT_PX_PER_SECOND,
   onSelect,
   onSeek,
+  onPatch,
+  onSelectWord,
+  onDropComponent,
 }) => {
+  const [pxPerSecond, setPxPerSecond] = useState<number>(initialPxPerSecond);
+  const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
+  const [dragPreview, setDragPreview] = useState<DragPreviewState | null>(null);
+  const [snapGuideTime, setSnapGuideTime] = useState<number | null>(null);
+  const [isDropActive, setIsDropActive] = useState<boolean>(false);
+
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+
+  const duration = Math.max(0.1, content?.meta.duration ?? 20);
+  const totalWidthPx = Math.max(320, Math.round(duration * pxPerSecond));
+
+  const packedItems = useMemo(() => {
+    if (!content) return { items: [], laneCount: 1 };
+    return packItemsIntoLanes(collectTimelineItems(content));
+  }, [content]);
+
+  const footageSegments = useMemo(
+    () => (content ? collectFootageSegments(content) : []),
+    [content],
+  );
+
+  const keyframeMarkers = useMemo(
+    () => (content ? collectKeyframeMarkers(content) : []),
+    [content],
+  );
+
+  const snapPoints = useMemo(
+    () => (content ? collectSnapPoints(content, words) : []),
+    [content, words],
+  );
+
+  const rulerTicks = useMemo(() => {
+    const step = computeRulerStep(pxPerSecond);
+    const ticks: number[] = [];
+    for (let t = 0; t <= duration + 1e-6; t += step) {
+      ticks.push(roundTime(Math.min(t, duration)));
+    }
+    return ticks;
+  }, [duration, pxPerSecond]);
+
+  const handleZoomIn = () =>
+    setPxPerSecond((prev) => clamp(Math.round(prev * 1.25), MIN_PX_PER_SECOND, MAX_PX_PER_SECOND));
+
+  const handleZoomOut = () =>
+    setPxPerSecond((prev) => clamp(Math.round(prev / 1.25), MIN_PX_PER_SECOND, MAX_PX_PER_SECOND));
+
+  const handleZoomReset = () => setPxPerSecond(DEFAULT_PX_PER_SECOND);
+
+  const seekFromClientX = useCallback(
+    (clientX: number) => {
+      const container = canvasRef.current;
+      if (!container) return;
+      const rawTime = clientXToTime(
+        clientX,
+        container.getBoundingClientRect(),
+        pxPerSecond,
+        duration,
+        true,
+      );
+      onSeek(rawTime);
+    },
+    [duration, onSeek, pxPerSecond],
+  );
+
+  const handleRulerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    seekFromClientX(e.clientX);
+
+    const onMove = (ev: PointerEvent) => {
+      seekFromClientX(ev.clientX);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const startItemDrag = (
+    e: React.PointerEvent,
+    item: PackedTimelineItem,
+    mode: 'move' | 'resize-start' | 'resize-end',
+  ) => {
+    e.stopPropagation();
+    onSelect({ kind: 'item', sceneIdx: item.sceneIdx, itemIdx: item.itemIdx });
+
+    const startClientX = e.clientX;
+    const origStart = item.start;
+    const origEnd = item.end;
+    let currentStart = origStart;
+    let currentEnd = origEnd;
+    let didMove = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const deltaClientX = ev.clientX - startClientX;
+      if (Math.abs(deltaClientX) >= 2) didMove = true;
+      const dt = deltaClientXToTime(deltaClientX, pxPerSecond, true);
+
+      if (mode === 'move') {
+        const maxStart = Math.max(0, duration - MIN_ITEM_DURATION);
+        const rawStart = clamp(origStart + dt, 0, maxStart);
+        const snapped = snapTime(rawStart, snapPoints, pxPerSecond, snapEnabled);
+        currentStart = roundTime(clamp(snapped.time, 0, maxStart));
+        const appliedDelta = currentStart - origStart;
+        currentEnd = item.hasExplicitOut
+          ? roundTime(clamp(origEnd + appliedDelta, currentStart + MIN_ITEM_DURATION, duration))
+          : Math.max(currentStart + MIN_ITEM_DURATION, origEnd);
+        setSnapGuideTime(snapped.snappedTo ? snapped.snappedTo.time : null);
+      } else if (mode === 'resize-start') {
+        const maxStart = Math.max(0, origEnd - MIN_ITEM_DURATION);
+        const rawStart = clamp(origStart + dt, 0, maxStart);
+        const snapped = snapTime(rawStart, snapPoints, pxPerSecond, snapEnabled);
+        currentStart = roundTime(clamp(snapped.time, 0, maxStart));
+        currentEnd = origEnd;
+        setSnapGuideTime(snapped.snappedTo ? snapped.snappedTo.time : null);
+      } else {
+        const minEnd = Math.min(duration, origStart + MIN_ITEM_DURATION);
+        const rawEnd = clamp(origEnd + dt, minEnd, duration);
+        const snapped = snapTime(rawEnd, snapPoints, pxPerSecond, snapEnabled);
+        currentStart = origStart;
+        currentEnd = roundTime(clamp(snapped.time, minEnd, duration));
+        setSnapGuideTime(snapped.snappedTo ? snapped.snappedTo.time : null);
+      }
+
+      setDragPreview({ id: item.id, start: currentStart, end: currentEnd });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setDragPreview(null);
+      setSnapGuideTime(null);
+
+      if (!didMove || !onPatch) return;
+
+      const basePath = `/scenes/${item.sceneIdx}/items/${item.itemIdx}`;
+      const ops: JsonPatchOp[] = [];
+
+      if (mode === 'move') {
+        if (currentStart !== origStart) {
+          ops.push({ op: 'replace', path: `${basePath}/at`, value: roundTime(currentStart) });
+        }
+        if (item.hasExplicitOut && currentEnd !== origEnd) {
+          ops.push({ op: 'replace', path: `${basePath}/out`, value: roundTime(currentEnd) });
+        }
+      } else if (mode === 'resize-start') {
+        if (currentStart !== origStart) {
+          ops.push({ op: 'replace', path: `${basePath}/at`, value: roundTime(currentStart) });
+        }
+      } else if (mode === 'resize-end') {
+        if (currentEnd !== origEnd || !item.hasExplicitOut) {
+          ops.push({
+            op: item.hasExplicitOut ? 'replace' : 'add',
+            path: `${basePath}/out`,
+            value: roundTime(currentEnd),
+          });
+        }
+      }
+
+      if (ops.length > 0) {
+        onPatch(ops);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const handleTrackDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isDropActive) setIsDropActive(true);
+  };
+
+  const handleTrackDragLeave = () => {
+    setIsDropActive(false);
+  };
+
+  const handleTrackDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDropActive(false);
+    if (!content || !onDropComponent) return;
+
+    const rawType = (e.dataTransfer.getData(COMPONENT_DRAG_MIME) ||
+      e.dataTransfer.getData('text/plain')) as ComponentType;
+    if (!rawType || !(rawType in COMPONENT_REGISTRY)) return;
+
+    const container = canvasRef.current;
+    const rect = container?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
+    const rawTime = clientXToTime(e.clientX, rect, pxPerSecond, duration, true);
+    const snapped = snapTime(rawTime, snapPoints, pxPerSecond, snapEnabled);
+    const targetSceneIdx = findSceneIndexAtTime(content.scenes, snapped.time, duration);
+
+    let wordAnchor: ActiveWordAnchor | undefined;
+    if (snapped.snappedTo?.kind === 'word' && snapped.snappedTo.wordIndex !== undefined) {
+      const matched = words.find((w) => w.wordIndex === snapped.snappedTo?.wordIndex);
+      if (matched) {
+        wordAnchor = {
+          wordIndex: matched.wordIndex,
+          text: matched.text,
+          start: matched.start,
+        };
+      }
+    }
+
+    onDropComponent(rawType, snapped.time, targetSceneIdx, wordAnchor);
+  };
+
+  const handleDropOnWord = (type: ComponentType, word: WordTiming) => {
+    if (!content || !onDropComponent) return;
+    if (!(type in COMPONENT_REGISTRY)) return;
+    const targetSceneIdx = findSceneIndexAtTime(content.scenes, word.start, duration);
+    onDropComponent(type, roundTime(word.start), targetSceneIdx, {
+      wordIndex: word.wordIndex,
+      text: word.text,
+      start: word.start,
+    });
+  };
+
   if (!content) {
     return (
       <section className="ed-timeline-dock" aria-label="الخط الزمني">
@@ -26,95 +310,311 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     );
   }
 
-  const duration = Math.max(0.1, content.meta.duration);
-  const playheadPct = Math.min(100, Math.max(0, (playheadTime / duration) * 100));
+  const totalItemsCount = content.scenes.reduce((acc, s) => acc + (s.items?.length ?? 0), 0);
+  const playheadPx = timeToPx(clamp(playheadTime, 0, duration), pxPerSecond);
+  const itemsLaneHeightPx =
+    packedItems.laneCount * ITEM_LANE_HEIGHT +
+    Math.max(0, packedItems.laneCount - 1) * ITEM_LANE_GAP +
+    ITEM_LANE_PAD * 2;
 
   return (
-    <section className="ed-timeline-dock" aria-label="الخط الزمني">
+    <section
+      className={`ed-timeline-dock ${isDropActive ? 'is-drop-active' : ''}`}
+      aria-label="الخط الزمني"
+    >
+      {/* Header Toolbar */}
       <div className="ed-timeline-header">
         <div className="ed-timeline-title">
           <strong>الخط الزمني</strong>
           <span className="ed-subtitle">
-            {content.scenes.length} مشاهد ·{' '}
-            {content.scenes.reduce((acc, s) => acc + (s.items?.length ?? 0), 0)} عنصر
+            {content.scenes.length} مشاهد · {totalItemsCount} عنصر · {formatTimecode(playheadTime)} /{' '}
+            {formatTimecode(duration)}
           </span>
         </div>
-        <button
-          type="button"
-          className={`ed-btn ed-btn-subtle ${selection.kind === 'none' ? 'is-active' : ''}`}
-          onClick={() => onSelect({ kind: 'none' })}
-        >
-          إعدادات المقطع
-        </button>
+
+        <div className="ed-timeline-controls">
+          <button
+            type="button"
+            className={`ed-btn ed-btn-subtle ${snapEnabled ? 'is-active' : ''}`}
+            aria-pressed={snapEnabled}
+            title="التصاق مغناطيسي بحدود الكلمات والمشاهد"
+            onClick={() => setSnapEnabled((s) => !s)}
+          >
+            التصاق: {snapEnabled ? 'مفعّل' : 'معطّل'}
+          </button>
+
+          <div className="ed-zoom-group" role="group" aria-label="تكبير الخط الزمني">
+            <button
+              type="button"
+              className="ed-btn ed-btn-subtle"
+              aria-label="تصغير الخط الزمني"
+              onClick={handleZoomOut}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="ed-btn ed-btn-subtle"
+              aria-label="إعادة ضبط تكبير الخط الزمني"
+              onClick={handleZoomReset}
+            >
+              {Math.round((pxPerSecond / DEFAULT_PX_PER_SECOND) * 100)}%
+            </button>
+            <button
+              type="button"
+              className="ed-btn ed-btn-subtle"
+              aria-label="تكبير الخط الزمني"
+              onClick={handleZoomIn}
+            >
+              +
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className={`ed-btn ed-btn-subtle ${selection.kind === 'none' ? 'is-active' : ''}`}
+            onClick={() => onSelect({ kind: 'none' })}
+          >
+            إعدادات المقطع
+          </button>
+        </div>
       </div>
 
-      <div className="ed-timeline-tracks">
-        <div className="ed-playhead-line" style={{ insetInlineStart: `${playheadPct}%` }} />
-
-        {/* Track 1: Scenes */}
-        <div className="ed-track-row">
-          <div className="ed-track-label">المشاهد</div>
-          <div className="ed-track-lane">
-            {content.scenes.map((scene, sIdx) => {
-              const sceneStart = scene.from;
-              const sceneEnd = scene.to ?? duration;
-              const leftPct = (sceneStart / duration) * 100;
-              const widthPct = Math.max(2, ((sceneEnd - sceneStart) / duration) * 100);
-              const isSelected = selection.kind === 'scene' && selection.sceneIdx === sIdx;
-              return (
-                <button
-                  key={scene.id ?? `sc_${sIdx}`}
-                  type="button"
-                  className={`ed-scene-block is-${scene.layout} ${isSelected ? 'is-selected' : ''}`}
-                  style={{ insetInlineStart: `${leftPct}%`, width: `${widthPct}%` }}
-                  title={`المشهد ${sIdx + 1} (${scene.layout}) ${formatTimecode(sceneStart)}–${formatTimecode(sceneEnd)}`}
-                  onClick={() => {
-                    onSelect({ kind: 'scene', sceneIdx: sIdx });
-                    onSeek(sceneStart);
-                  }}
-                >
-                  <span>
-                    #{sIdx + 1} {scene.layout === 'card' ? 'بطاقة' : 'كامل'}
-                  </span>
-                </button>
-              );
-            })}
+      {/* Multi-track Scrollable Body */}
+      <div className="ed-timeline-body">
+        {/* Fixed RTL Track Labels Column */}
+        <div className="ed-track-labels-col" aria-hidden="true">
+          <div className="ed-track-label-cell is-ruler">الزمن</div>
+          <div className="ed-track-label-cell is-scenes">المشاهد</div>
+          <div className="ed-track-label-cell is-footage">اللقطات</div>
+          <div className="ed-track-label-cell is-keyframes">المفاتيح</div>
+          <div
+            className="ed-track-label-cell is-items"
+            style={{ height: `${itemsLaneHeightPx}px` }}
+          >
+            العناصر ({packedItems.laneCount})
           </div>
+          <div className="ed-track-label-cell is-words">الكلمات والموجة</div>
         </div>
 
-        {/* Track 2: Items */}
-        <div className="ed-track-row">
-          <div className="ed-track-label">العناصر</div>
-          <div className="ed-track-lane ed-items-lane">
-            {content.scenes.flatMap((scene, sIdx) => {
-              const sceneEnd = scene.to ?? duration;
-              return (scene.items ?? []).map((item, iIdx) => {
-                const start = item.at;
-                const end = item.out ?? sceneEnd;
-                const leftPct = (start / duration) * 100;
-                const widthPct = Math.max(3, ((Math.max(start + 0.3, end) - start) / duration) * 100);
-                const meta = COMPONENT_REGISTRY[item.type];
-                const isSelected =
-                  selection.kind === 'item' &&
-                  selection.sceneIdx === sIdx &&
-                  selection.itemIdx === iIdx;
+        {/* Horizontally Scrollable Zoomed Track Canvas */}
+        <div className="ed-timeline-scroll">
+          <div
+            ref={canvasRef}
+            className="ed-timeline-canvas"
+            style={{ width: `${totalWidthPx}px` }}
+            onDragOver={handleTrackDragOver}
+            onDragLeave={handleTrackDragLeave}
+            onDrop={handleTrackDrop}
+            data-testid="timeline-canvas"
+          >
+            {/* Playhead Line */}
+            <div
+              className="ed-playhead-line"
+              style={{ insetInlineStart: `${playheadPx}px` }}
+              data-testid="timeline-playhead"
+            />
+
+            {/* Active Magnetic Snap Guide */}
+            {snapGuideTime !== null && (
+              <div
+                className="ed-snap-guide"
+                style={{ insetInlineStart: `${timeToPx(snapGuideTime, pxPerSecond)}px` }}
+                data-testid="timeline-snap-guide"
+              />
+            )}
+
+            {/* Track 0: Time Ruler */}
+            <div
+              className="ed-ruler-lane"
+              role="slider"
+              aria-label="مسطرة الزمن"
+              aria-valuemin={0}
+              aria-valuemax={duration}
+              aria-valuenow={roundTime(playheadTime)}
+              tabIndex={0}
+              onPointerDown={handleRulerPointerDown}
+              data-testid="timeline-ruler"
+            >
+              {rulerTicks.map((t) => (
+                <div
+                  key={t}
+                  className="ed-ruler-tick"
+                  style={{ insetInlineStart: `${timeToPx(t, pxPerSecond)}px` }}
+                >
+                  <span className="ed-ruler-label">{formatTimecode(t)}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Track 1: Scenes & Transitions */}
+            <div className="ed-track-lane ed-scenes-lane" data-testid="timeline-scenes-track">
+              {content.scenes.map((scene, sIdx) => {
+                const sceneStart = scene.from;
+                const sceneEnd = scene.to ?? duration;
+                const leftPx = timeToPx(sceneStart, pxPerSecond);
+                const widthPx = Math.max(18, timeToPx(sceneEnd - sceneStart, pxPerSecond));
+                const isSelected = selection.kind === 'scene' && selection.sceneIdx === sIdx;
+                const transition = scene.transitionIn;
+                const showTransition = Boolean(transition && transition !== 'cut');
+                const transitionLabel = transition
+                  ? TRANSITION_LABELS_AR[transition]?.labelAr ?? transition
+                  : '';
+
+                return (
+                  <React.Fragment key={scene.id ?? `sc_${sIdx}`}>
+                    <button
+                      type="button"
+                      className={`ed-scene-block is-${scene.layout} ${isSelected ? 'is-selected' : ''}`}
+                      style={{ insetInlineStart: `${leftPx}px`, width: `${widthPx}px` }}
+                      title={`المشهد ${sIdx + 1} (${scene.layout}) ${formatTimecode(sceneStart)}–${formatTimecode(sceneEnd)}`}
+                      onClick={() => {
+                        onSelect({ kind: 'scene', sceneIdx: sIdx });
+                        onSeek(sceneStart);
+                      }}
+                    >
+                      <span>
+                        #{sIdx + 1} {scene.layout === 'card' ? 'بطاقة' : 'كامل'}
+                      </span>
+                    </button>
+                    {showTransition && (
+                      <span
+                        className="ed-transition-marker"
+                        style={{ insetInlineStart: `${leftPx}px` }}
+                        title={`انتقال دخول: ${transitionLabel} (${transition})`}
+                        data-testid={`transition-marker-${sIdx}`}
+                      >
+                        ✦
+                      </span>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+
+            {/* Track 2: Footage Cuts */}
+            <div className="ed-track-lane ed-footage-lane" data-testid="timeline-footage-track">
+              {footageSegments.map((seg) => {
+                const leftPx = timeToPx(seg.start, pxPerSecond);
+                const widthPx = Math.max(24, timeToPx(seg.end - seg.start, pxPerSecond));
                 return (
                   <button
-                    key={item.id ?? `${sIdx}_${iIdx}`}
+                    key={`ft_${seg.sceneIdx}_${seg.cutIdx}`}
                     type="button"
-                    className={`ed-item-chip ${isSelected ? 'is-selected' : ''}`}
-                    style={{ insetInlineStart: `${leftPct}%`, width: `${widthPct}%` }}
-                    title={`${meta?.labelAr ?? item.type} (${item.at}ث)`}
+                    className="ed-footage-block"
+                    style={{ insetInlineStart: `${leftPx}px`, width: `${widthPx}px` }}
+                    title={`لقطة: ${seg.label} (${seg.src})${seg.offset ? ` · إزاحة ${seg.offset}ث` : ''}`}
                     onClick={() => {
-                      onSelect({ kind: 'item', sceneIdx: sIdx, itemIdx: iIdx });
-                      onSeek(item.at);
+                      onSelect({ kind: 'scene', sceneIdx: seg.sceneIdx });
+                      onSeek(seg.start);
                     }}
                   >
-                    {meta?.labelAr ?? item.type}
+                    <span className="ed-footage-thumb" aria-hidden="true">
+                      🎞
+                    </span>
+                    <span className="ed-footage-label">{seg.label}</span>
                   </button>
                 );
-              });
-            })}
+              })}
+            </div>
+
+            {/* Track 3: Keyframes (mediaBox & assembly) */}
+            <div className="ed-track-lane ed-keyframes-lane" data-testid="timeline-keyframes-track">
+              {keyframeMarkers.map((kf) => (
+                <button
+                  key={kf.id}
+                  type="button"
+                  className={`ed-keyframe-diamond is-${kf.kind}`}
+                  style={{ insetInlineStart: `${timeToPx(kf.at, pxPerSecond)}px` }}
+                  title={`${kf.label} عند ${formatTimecode(kf.at)}`}
+                  aria-label={`${kf.label} عند ${kf.at}ث`}
+                  onClick={() => {
+                    onSelect({ kind: 'scene', sceneIdx: kf.sceneIdx });
+                    onSeek(kf.at);
+                  }}
+                />
+              ))}
+            </div>
+
+            {/* Track 4: Items (DOM with auto non-overlapping lane packing) */}
+            <div
+              className="ed-track-lane ed-items-lane"
+              style={{ height: `${itemsLaneHeightPx}px` }}
+              data-testid="timeline-items-track"
+            >
+              {packedItems.items.map((item) => {
+                const activePreview = dragPreview?.id === item.id ? dragPreview : null;
+                const displayStart = activePreview ? activePreview.start : item.start;
+                const displayEnd = activePreview ? activePreview.end : item.end;
+                const leftPx = timeToPx(displayStart, pxPerSecond);
+                const widthPx = Math.max(
+                  26,
+                  timeToPx(Math.max(MIN_ITEM_DURATION, displayEnd - displayStart), pxPerSecond),
+                );
+                const topPx = ITEM_LANE_PAD + item.lane * (ITEM_LANE_HEIGHT + ITEM_LANE_GAP);
+                const isSelected =
+                  selection.kind === 'item' &&
+                  selection.sceneIdx === item.sceneIdx &&
+                  selection.itemIdx === item.itemIdx;
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`ed-item-block ${isSelected ? 'is-selected' : ''} ${
+                      activePreview ? 'is-dragging' : ''
+                    }`}
+                    style={{
+                      insetInlineStart: `${leftPx}px`,
+                      width: `${widthPx}px`,
+                      top: `${topPx}px`,
+                      height: `${ITEM_LANE_HEIGHT}px`,
+                    }}
+                    data-testid={`timeline-item-${item.id}`}
+                    data-lane={item.lane}
+                  >
+                    <button
+                      type="button"
+                      className="ed-item-handle is-start"
+                      aria-label={`تغيير بداية ${item.labelAr}`}
+                      title="اسحب لتغيير وقت البداية (at)"
+                      onPointerDown={(e) => startItemDrag(e, item, 'resize-start')}
+                    />
+                    <button
+                      type="button"
+                      className="ed-item-chip"
+                      title={`${item.labelAr} (${displayStart.toFixed(2)}ث – ${displayEnd.toFixed(2)}ث)`}
+                      onPointerDown={(e) => startItemDrag(e, item, 'move')}
+                      onClick={() => {
+                        onSelect({ kind: 'item', sceneIdx: item.sceneIdx, itemIdx: item.itemIdx });
+                        onSeek(item.start);
+                      }}
+                    >
+                      {item.labelAr}
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-item-handle is-end"
+                      aria-label={`تغيير نهاية ${item.labelAr}`}
+                      title="اسحب لتغيير وقت النهاية (out)"
+                      onPointerDown={(e) => startItemDrag(e, item, 'resize-end')}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Track 5: Spoken Words & Audio Waveform (<canvas>) */}
+            <WordsWaveformTrack
+              duration={duration}
+              pxPerSecond={pxPerSecond}
+              totalWidthPx={totalWidthPx}
+              words={words}
+              waveformPeaks={waveformPeaks}
+              selectedWord={selectedWord}
+              onSelectWord={onSelectWord}
+              onSeek={onSeek}
+              onDropComponentOnWord={handleDropOnWord}
+            />
           </div>
         </div>
       </div>

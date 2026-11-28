@@ -9,7 +9,23 @@ export {
   type SelectionTarget,
 } from './components/PropertiesPanel.js';
 export { StagePreview, type StagePreviewProps, type ZoomMode } from './components/StagePreview.js';
-export { TimelineDock, type TimelineDockProps } from './components/TimelineDock.js';
+export { TimelineDock, type TimelineDockProps, type WordTiming } from './components/TimelineDock.js';
+export {
+  collectFootageSegments,
+  collectKeyframeMarkers,
+  collectTimelineItems,
+  packItemsIntoLanes,
+} from './components/timeline/lanePacking.js';
+export { collectSnapPoints, snapTime } from './components/timeline/snapping.js';
+export {
+  COMPONENT_DRAG_MIME,
+  type FootageSegment,
+  type KeyframeMarker,
+  type PackedLanesResult,
+  type PackedTimelineItem,
+  type SnapPoint,
+  type TimelineItemBlock,
+} from './components/timeline/types.js';
 export { THEME_PALETTES, resolveSwatchColor } from './theme/palettes.js';
 export {
   KASHIDA_CHAR,
