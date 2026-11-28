@@ -34,7 +34,7 @@
   - تهيئة `package.json` في الجذر مع workspaces (`schema/`, `server/`, `editor/`) و`tsconfig.base.json` وأوامر `typecheck`, `lint`, `test`.
   - **التحقق:** `npm run typecheck` و`npm run lint` و`npm test` وفحوصات القالب في CI تعمل بنجاح.
 
-- [ ] **خطوة 2 — تحويل المحرك إلى مكتبة عرض قابلة للتضمين** *(الفرع المقترح: `feat/engine-embed-api`)*
+- [x] **خطوة 2 — تحويل المحرك إلى مكتبة عرض قابلة للتضمين** *(الفرع: `feat/engine-embed-api`)*
   - توفير الواجهة: `load(content)`, `applyPatch(ops)`, `seek(t)`, `boundsOf(itemId)`, `itemsAt(x, y, t)`.
   - اعتماد معرف ثابت `id` لكل مشهد وعنصر.
   - دعم المقاسين `9:16` و`16:9` بتخطيط مستقل للبطاقة في كل مقاس.
