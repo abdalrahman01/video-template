@@ -1,0 +1,710 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { resolveSafePath } from './paths.js';
+
+interface FontFaceSpec {
+  family: string;
+  weight: string | number;
+  file: string;
+  unicodeRange?: string;
+  sizeAdjust?: number;
+}
+
+interface ThemeJson {
+  name: string;
+  label?: string;
+  colors: Record<string, string>;
+  fonts: {
+    faces?: string;
+    display?: { family?: string; file?: string; files?: Record<string, string>; sizeAdjust?: number };
+    body?: { family?: string; file?: string; files?: Record<string, string>; sizeAdjust?: number };
+    verse?: { family?: string; file?: string; files?: Record<string, string>; sizeAdjust?: number };
+    kufi?: { family?: string; file?: string; files?: Record<string, string>; sizeAdjust?: number };
+  };
+  logos?: Record<string, string>;
+  decor?: Record<string, unknown>;
+  layouts?: Record<string, unknown>;
+}
+
+const SAFE_THEME_NAME = /^[a-z0-9_-]+$/i;
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function safeJsonScript(value: unknown): string {
+  return JSON.stringify(value).replace(/<\//g, '<\\/');
+}
+
+export async function loadThemeForBrowser(
+  projectRoot: string,
+  themeName: string,
+): Promise<{
+  themeName: string;
+  themePayload: Record<string, unknown>;
+  fontCss: string;
+  rootVarsCss: string;
+}> {
+  const safeName = SAFE_THEME_NAME.test(themeName) ? themeName : 'sham-riyada';
+  const themeDir = resolveSafePath(projectRoot, 'themes', safeName);
+  const rawTheme = await fsp.readFile(resolveSafePath(themeDir, 'theme.json'), 'utf8');
+  const theme = JSON.parse(rawTheme) as ThemeJson;
+
+  const fontCssLines: string[] = [];
+  const fams: Record<string, string> = {};
+
+  if (theme.fonts?.faces) {
+    const facesPath = resolveSafePath(themeDir, theme.fonts.faces);
+    const facesDirRel = path.dirname(theme.fonts.faces).replace(/\\/g, '/');
+    const faces = JSON.parse(await fsp.readFile(facesPath, 'utf8')) as FontFaceSpec[];
+    for (const f of faces) {
+      const fileBase = path.basename(f.file);
+      const url = `/assets/themes/${encodeURIComponent(safeName)}/${facesDirRel}/${encodeURIComponent(fileBase)}`;
+      const ur = f.unicodeRange ? ` unicode-range:${f.unicodeRange};` : '';
+      const adj = f.sizeAdjust ? ` size-adjust:${f.sizeAdjust}%;` : '';
+      fontCssLines.push(
+        `@font-face{font-family:'${f.family}';font-weight:${f.weight};font-style:normal;font-display:block;${adj}${ur}src:url('${url}') format('woff2')}`,
+      );
+    }
+  }
+
+  for (const role of ['display', 'body', 'verse', 'kufi'] as const) {
+    const spec = theme.fonts?.[role];
+    if (!spec) {
+      fams[role] = fams.body ?? 'sans-serif';
+      continue;
+    }
+    if (spec.family) {
+      fams[role] = spec.family;
+    } else {
+      fams[role] = `F-${role}`;
+    }
+  }
+
+  const logos: Record<string, string> = { ...(theme.logos ?? {}) };
+  for (const [key, val] of Object.entries(logos)) {
+    if (typeof val === 'string' && /\.(svg|png|jpe?g)$/i.test(val)) {
+      const logoFile = resolveSafePath(themeDir, val);
+      if (fs.existsSync(logoFile)) {
+        logos[`${key}Uri`] = `/assets/themes/${encodeURIComponent(safeName)}/${val.replace(/\\/g, '/')}`;
+      }
+    }
+  }
+
+  const decor: Record<string, unknown> = { ...(theme.decor ?? {}) };
+  if (typeof decor.pattern === 'string' && decor.pattern !== 'grid') {
+    const patFile = resolveSafePath(themeDir, decor.pattern);
+    if (fs.existsSync(patFile)) {
+      decor.patternUri = `/assets/themes/${encodeURIComponent(safeName)}/${decor.pattern.replace(/\\/g, '/')}`;
+    }
+  }
+
+  const colorVars = Object.entries(theme.colors ?? {})
+    .map(([k, v]) => `--c-${k}:${v}`)
+    .join(';');
+  const fontVars = Object.entries(fams)
+    .map(([r, fam]) => `--f-${r}:'${fam}',sans-serif`)
+    .join(';');
+
+  const themePayload: Record<string, unknown> = {
+    name: theme.name,
+    colors: theme.colors,
+    logos,
+    decor,
+    ...(theme.layouts ? { layouts: theme.layouts } : {}),
+  };
+
+  return {
+    themeName: safeName,
+    themePayload,
+    fontCss: fontCssLines.join('\n'),
+    rootVarsCss: `:root{${colorVars};${fontVars}}`,
+  };
+}
+
+export function buildMediaMapForBrowser(
+  projectRoot: string,
+  content: Record<string, unknown>,
+): Record<string, Record<string, unknown>> {
+  const mediaOut: Record<string, Record<string, unknown>> = {};
+  const rawMedia = (content.media ?? {}) as Record<string, unknown>;
+
+  for (const [mid, entry] of Object.entries(rawMedia)) {
+    const spec = typeof entry === 'string' ? { src: entry } : ((entry ?? {}) as Record<string, unknown>);
+    const src = typeof spec.src === 'string' ? spec.src : '';
+    const label = (typeof spec.label === 'string' && spec.label) || path.basename(src) || mid;
+    let missing = true;
+    let url = src;
+
+    if (src) {
+      try {
+        const resolved = resolveSafePath(projectRoot, src);
+        if (fs.existsSync(resolved)) {
+          missing = false;
+          const rel = path.relative(projectRoot, resolved).split(path.sep).map(encodeURIComponent).join('/');
+          url = `/assets/${rel}`;
+        }
+      } catch {
+        missing = true;
+      }
+    }
+
+    const mapped: Record<string, unknown> = {
+      url,
+      label: missing ? `${label} (missing)` : label,
+    };
+    if (missing) mapped.missing = true;
+    if (spec.audio) {
+      mapped.audio = true;
+      mapped.audioOffset = typeof spec.audioOffset === 'number' ? spec.audioOffset : 0;
+    }
+    mediaOut[mid] = mapped;
+  }
+
+  return mediaOut;
+}
+
+export async function renderEmbedHtml(
+  projectRoot: string,
+  clip: string,
+  content: Record<string, unknown>,
+  requestedTheme?: string,
+): Promise<string> {
+  const meta = (content.meta ?? {}) as Record<string, unknown>;
+  const themeName =
+    requestedTheme || (typeof meta.theme === 'string' && meta.theme) || 'sham-riyada';
+  const themeData = await loadThemeForBrowser(projectRoot, themeName);
+  const mediaMap = buildMediaMapForBrowser(projectRoot, content);
+
+  const componentsDir = resolveSafePath(projectRoot, 'components');
+  const compFiles = (await fsp.readdir(componentsDir))
+    .filter((f) => f.endsWith('.js'))
+    .sort();
+  const compScripts = compFiles
+    .map((f) => `<script src="/assets/components/${encodeURIComponent(f)}"></script>`)
+    .join('\n');
+
+  const title = typeof meta.title === 'string' ? meta.title : clip;
+
+  return `<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(title)} — Embed</title>
+  <style>
+${themeData.fontCss}
+${themeData.rootVarsCss}
+body.embed-mode #ui { display: none !important; }
+  </style>
+</head>
+<body class="embed-mode">
+  <div id="viewport"></div>
+  <div id="ui"></div>
+  <script src="/assets/vendor/gsap.min.js"></script>
+  <script src="/assets/engine/core.js"></script>
+  <script src="/assets/engine/layouts.js"></script>
+  ${compScripts}
+  <script>
+  (function () {
+    const INITIAL_CONTENT = ${safeJsonScript(content)};
+    const INITIAL_THEME = ${safeJsonScript(themeData.themePayload)};
+    const INITIAL_MEDIA = ${safeJsonScript(mediaMap)};
+
+    function notifyParent(type, payload) {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ source: 'video-engine-embed', type, ...payload }, window.location.origin);
+      }
+    }
+
+    Engine.boot(INITIAL_CONTENT, INITIAL_THEME, INITIAL_MEDIA).then(() => {
+      notifyParent('ready', {
+        duration: Engine.duration,
+        aspect: Engine.aspect,
+        stage: { width: Engine.stageW, height: Engine.stageH },
+        time: Engine.t || 0
+      });
+    });
+
+    window.addEventListener('message', async (event) => {
+      if (event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object' || msg.target !== 'video-engine-embed') return;
+      const reqId = msg.reqId;
+      try {
+        if (msg.type === 'load') {
+          await Engine.load(msg.content, {
+            preserveTime: msg.preserveTime !== false,
+            seekTo: msg.seekTo,
+            media: msg.media
+          });
+          notifyParent('loaded', {
+            reqId,
+            duration: Engine.duration,
+            aspect: Engine.aspect,
+            stage: { width: Engine.stageW, height: Engine.stageH },
+            time: Engine.t || 0
+          });
+        } else if (msg.type === 'applyPatch') {
+          const updated = await Engine.applyPatch(msg.ops || []);
+          notifyParent('patched', {
+            reqId,
+            duration: Engine.duration,
+            time: Engine.t || 0,
+            sceneCount: (updated.scenes || []).length
+          });
+        } else if (msg.type === 'seek') {
+          await Engine.seek(msg.t);
+          notifyParent('seeked', { reqId, time: Engine.t || 0 });
+        } else if (msg.type === 'play') {
+          window.__video && window.__video.play();
+          notifyParent('playing', { reqId, time: Engine.t || 0 });
+        } else if (msg.type === 'pause') {
+          window.__video && window.__video.pause();
+          notifyParent('paused', { reqId, time: Engine.t || 0 });
+        } else if (msg.type === 'boundsOf') {
+          notifyParent('bounds', { reqId, bounds: Engine.boundsOf(msg.itemId) });
+        } else if (msg.type === 'itemsAt') {
+          notifyParent('hits', { reqId, hits: Engine.itemsAt(msg.x, msg.y, msg.t) });
+        }
+      } catch (err) {
+        notifyParent('error', { reqId, message: err && err.message ? err.message : String(err) });
+      }
+    });
+  })();
+  </script>
+</body>
+</html>`;
+}
+
+export async function renderLiveViewerHtml(
+  projectRoot: string,
+  clips: string[],
+  activeClip: string,
+  requestedTheme?: string,
+): Promise<string> {
+  const themeData = await loadThemeForBrowser(projectRoot, requestedTheme || 'sham-riyada');
+  const clipOptions = clips
+    .map(
+      (c) =>
+        `<option value="${escapeHtml(c)}"${c === activeClip ? ' selected' : ''}>${escapeHtml(c)}.json</option>`,
+    )
+    .join('');
+
+  return `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>العارض الحي — شام الريادة</title>
+  <style>
+${themeData.fontCss}
+${themeData.rootVarsCss}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--c-bgDark);
+  color: var(--c-text);
+  font-family: var(--f-body);
+}
+.app {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  height: 100vh;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  background: var(--c-bg);
+  border-bottom: 1px solid var(--c-primary2);
+}
+.brand-title {
+  font-family: var(--f-display);
+  font-size: 18px;
+  color: var(--c-accent);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+select, button {
+  font-family: var(--f-body);
+  background: var(--c-primaryDeep);
+  color: var(--c-text);
+  border: 1px solid var(--c-primary2);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 14px;
+  cursor: pointer;
+}
+button:hover, select:hover {
+  border-color: var(--c-accent);
+}
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 13px;
+  background: var(--c-panelDark);
+  border: 1px solid var(--c-primaryBright);
+  color: var(--c-textSoft);
+}
+.status-pill.error {
+  border-color: var(--c-danger);
+  color: var(--c-phrasePink);
+}
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c-primaryBright);
+}
+.status-pill.error .status-dot {
+  background: var(--c-danger);
+}
+.banners {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 18px;
+}
+.banner {
+  display: none;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.banner.visible { display: block; }
+.banner.conflict {
+  background: var(--c-panelDark);
+  border: 1px solid var(--c-accent);
+  color: var(--c-phraseGold);
+}
+.banner.validation {
+  background: var(--c-panelDark);
+  border: 1px solid var(--c-danger);
+  color: var(--c-text);
+}
+.banner ul {
+  margin: 6px 0 0;
+  padding-inline-start: 20px;
+}
+.stage-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  min-height: 0;
+}
+iframe#engineFrame {
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--c-primary);
+  border-radius: 12px;
+  background: var(--c-bgDark);
+}
+.timeline-bar {
+  background: var(--c-bg);
+  border-top: 1px solid var(--c-primary2);
+  padding: 10px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.transport input[type="range"] {
+  flex: 1;
+  accent-color: var(--c-accent);
+}
+.clock {
+  font-variant-numeric: tabular-nums;
+  min-width: 96px;
+  text-align: center;
+  color: var(--c-accent);
+  font-weight: 600;
+}
+.scene-strip {
+  display: flex;
+  gap: 4px;
+  height: 28px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--c-panelDark);
+  padding: 3px;
+}
+.scene-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  border-radius: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  background: var(--c-primary);
+  color: var(--c-textSoft);
+  border: 1px solid var(--c-primary2);
+}
+.scene-chip.full {
+  background: var(--c-primaryDeep);
+  border-color: var(--c-accent);
+}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand-title">
+        <span>العارض الحي</span>
+        <span id="revBadge" style="font-size:12px;color:var(--c-textSoft)"></span>
+      </div>
+      <div class="controls">
+        <label>
+          المقطع:
+          <select id="clipSelect">${clipOptions}</select>
+        </label>
+        <label>
+          الهوية:
+          <select id="themeSelect">
+            <option value="sham-riyada"${themeData.themeName === 'sham-riyada' ? ' selected' : ''}>شام الريادة</option>
+            <option value="ababil"${themeData.themeName === 'ababil' ? ' selected' : ''}>أبابيل</option>
+          </select>
+        </label>
+        <span id="statusPill" class="status-pill">
+          <span class="status-dot"></span>
+          <span id="statusText">جارٍ الاتصال...</span>
+        </span>
+      </div>
+    </header>
+
+    <div class="banners">
+      <div id="conflictBanner" class="banner conflict"></div>
+      <div id="validationBanner" class="banner validation"></div>
+    </div>
+
+    <main class="stage-wrap">
+      <iframe id="engineFrame" src="/embed/${encodeURIComponent(activeClip)}?theme=${encodeURIComponent(themeData.themeName)}" title="مسرح المعاينة الحية"></iframe>
+    </main>
+
+    <section class="timeline-bar">
+      <div class="transport">
+        <button id="playBtn" type="button">▶ تشغيل</button>
+        <input id="scrub" type="range" min="0" max="10" step="0.01" value="0">
+        <span id="clock" class="clock">0.00s / 0.00s</span>
+      </div>
+      <div id="sceneStrip" class="scene-strip"></div>
+    </section>
+  </div>
+
+  <script>
+  (function () {
+    const state = {
+      clip: ${safeJsonScript(activeClip)},
+      theme: ${safeJsonScript(themeData.themeName)},
+      revision: 0,
+      duration: 10,
+      t: 0,
+      playing: false,
+      ws: null,
+      content: null
+    };
+
+    const frame = document.getElementById('engineFrame');
+    const clipSelect = document.getElementById('clipSelect');
+    const themeSelect = document.getElementById('themeSelect');
+    const statusPill = document.getElementById('statusPill');
+    const statusText = document.getElementById('statusText');
+    const revBadge = document.getElementById('revBadge');
+    const conflictBanner = document.getElementById('conflictBanner');
+    const validationBanner = document.getElementById('validationBanner');
+    const playBtn = document.getElementById('playBtn');
+    const scrub = document.getElementById('scrub');
+    const clock = document.getElementById('clock');
+    const sceneStrip = document.getElementById('sceneStrip');
+
+    function setStatus(text, isError) {
+      statusText.textContent = text;
+      statusPill.classList.toggle('error', !!isError);
+    }
+
+    function sendToFrame(msg) {
+      if (!frame.contentWindow) return;
+      frame.contentWindow.postMessage({ target: 'video-engine-embed', ...msg }, window.location.origin);
+    }
+
+    function updateClock(t, duration) {
+      state.t = t;
+      if (typeof duration === 'number' && duration > 0) {
+        state.duration = duration;
+        scrub.max = String(duration);
+      }
+      scrub.value = String(t);
+      clock.textContent = t.toFixed(2) + 's / ' + state.duration.toFixed(2) + 's';
+    }
+
+    function renderSceneStrip(content) {
+      sceneStrip.innerHTML = '';
+      const scenes = (content && content.scenes) || [];
+      const dur = (content && content.meta && content.meta.duration) || state.duration || 1;
+      scenes.forEach((sc, idx) => {
+        const from = Number(sc.from || 0);
+        const to = Number(sc.to != null ? sc.to : dur);
+        const span = Math.max(0.1, to - from);
+        const el = document.createElement('div');
+        el.className = 'scene-chip' + (sc.layout === 'full' ? ' full' : '');
+        el.style.flex = String(span);
+        const itemCount = Array.isArray(sc.items) ? sc.items.length : 0;
+        el.textContent = (sc.id || ('مشهد ' + (idx + 1))) + ' (' + itemCount + ')';
+        el.title = 'من ' + from + 's إلى ' + to + 's';
+        el.onclick = () => {
+          updateClock(from);
+          sendToFrame({ type: 'seek', t: from });
+        };
+        sceneStrip.appendChild(el);
+      });
+    }
+
+    function showValidationErrors(issues, parseError) {
+      if ((!issues || !issues.length) && !parseError) {
+        validationBanner.classList.remove('visible');
+        validationBanner.innerHTML = '';
+        return;
+      }
+      const itemsHtml = (issues || []).map((it) => '<li><code>' + (it.path || '$') + '</code>: ' + it.message + '</li>').join('');
+      validationBanner.innerHTML =
+        '<strong>تنبيه: الملف المحفوظ غير صالح — تبقى آخر نسخة صالحة قيد العرض.</strong>' +
+        (itemsHtml ? '<ul>' + itemsHtml + '</ul>' : '');
+      validationBanner.classList.add('visible');
+    }
+
+    function showConflict(message) {
+      conflictBanner.textContent = message;
+      conflictBanner.classList.add('visible');
+      setTimeout(() => conflictBanner.classList.remove('visible'), 6000);
+    }
+
+    function connectWs() {
+      if (state.ws) {
+        try { state.ws.close(); } catch {}
+      }
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = proto + '//' + window.location.host + '/ws?clip=' + encodeURIComponent(state.clip);
+      const ws = new WebSocket(url);
+      state.ws = ws;
+
+      ws.addEventListener('open', () => {
+        setStatus('متصل • مزامنة فورية', false);
+      });
+
+      ws.addEventListener('close', () => {
+        setStatus('انقطع الاتصال — جارٍ إعادة المحاولة...', true);
+        setTimeout(() => {
+          if (state.ws === ws) connectWs();
+        }, 1200);
+      });
+
+      ws.addEventListener('message', (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'init') {
+          state.revision = msg.revision;
+          revBadge.textContent = 'المراجعة #' + msg.revision;
+          if (msg.valid && msg.content) {
+            state.content = msg.content;
+            showValidationErrors([], null);
+            renderSceneStrip(msg.content);
+          } else {
+            showValidationErrors(msg.issues, msg.parseError);
+          }
+        } else if (msg.type === 'external_update' || msg.type === 'patch') {
+          state.revision = msg.revision;
+          state.content = msg.content;
+          revBadge.textContent = 'المراجعة #' + msg.revision;
+          showValidationErrors([], null);
+          renderSceneStrip(msg.content);
+          setStatus('تم التحديث لحظياً (مراجعة #' + msg.revision + ')', false);
+          if (Array.isArray(msg.ops) && msg.ops.length > 0 && msg.ops.length <= 24) {
+            sendToFrame({ type: 'applyPatch', ops: msg.ops });
+          } else {
+            sendToFrame({ type: 'load', content: msg.content, preserveTime: true, seekTo: state.t });
+          }
+        } else if (msg.type === 'validation_error') {
+          state.revision = msg.revision;
+          revBadge.textContent = 'المراجعة #' + msg.revision + ' (خطأ)';
+          setStatus('خطأ في الملف — عرض آخر نسخة صالحة', true);
+          showValidationErrors(msg.issues, msg.parseError);
+        } else if (msg.type === 'conflict') {
+          state.revision = msg.currentRevision;
+          showConflict(msg.message);
+          if (msg.content) {
+            state.content = msg.content;
+            renderSceneStrip(msg.content);
+            sendToFrame({ type: 'load', content: msg.content, preserveTime: true, seekTo: state.t });
+          }
+        }
+      });
+    }
+
+    window.addEventListener('message', (event) => {
+      if (event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (!msg || msg.source !== 'video-engine-embed') return;
+      if (msg.type === 'ready' || msg.type === 'loaded' || msg.type === 'patched') {
+        updateClock(msg.time || 0, msg.duration);
+      } else if (msg.type === 'seeked') {
+        updateClock(msg.time || 0);
+      }
+    });
+
+    playBtn.addEventListener('click', () => {
+      state.playing = !state.playing;
+      playBtn.textContent = state.playing ? '❚❚ إيقاف' : '▶ تشغيل';
+      sendToFrame({ type: state.playing ? 'play' : 'pause' });
+    });
+
+    scrub.addEventListener('input', () => {
+      const t = Number(scrub.value);
+      updateClock(t);
+      sendToFrame({ type: 'seek', t });
+    });
+
+    clipSelect.addEventListener('change', () => {
+      window.location.href = '/viewer/' + encodeURIComponent(clipSelect.value) + '?theme=' + encodeURIComponent(themeSelect.value);
+    });
+
+    themeSelect.addEventListener('change', () => {
+      window.location.href = '/viewer/' + encodeURIComponent(clipSelect.value) + '?theme=' + encodeURIComponent(themeSelect.value);
+    });
+
+    connectWs();
+  })();
+  </script>
+</body>
+</html>`;
+}
