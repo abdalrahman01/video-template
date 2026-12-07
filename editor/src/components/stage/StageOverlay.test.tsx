@@ -611,4 +611,34 @@ describe('Stage Direct Edit (Phase 2 — Step 6)', () => {
     expect(multiBoxes).toHaveLength(1);
     expect(multiBoxes[0]!.getAttribute('data-item-id')).toBe('sc_0_it_1');
   });
+
+  it('anchors the scaled stage iframe at top-left so RTL layout never clips it out of frame', () => {
+    const content = makeStageContent('9:16');
+    const { container } = render(
+      <div dir="rtl">
+        <StagePreview
+          clip="sample"
+          theme="sham-riyada"
+          aspectRatio="9:16"
+          zoom={0.5}
+          duration={15}
+          playheadTime={0}
+          isPlaying={false}
+          content={content}
+          revision={1}
+          onSeek={vi.fn()}
+          onTogglePlay={vi.fn()}
+          onTimeSync={vi.fn()}
+          engineApiOverride={createMockEngine({})}
+        />
+      </div>,
+    );
+
+    const iframe = container.querySelector('.ed-stage-iframe') as HTMLIFrameElement | null;
+    expect(iframe).not.toBeNull();
+    expect(iframe!.style.position).toBe('absolute');
+    expect(iframe!.style.top).toBe('0px');
+    expect(iframe!.style.left).toBe('0px');
+    expect(['top left', 'left top']).toContain(iframe!.style.transformOrigin);
+  });
 });
