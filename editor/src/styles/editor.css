@@ -308,6 +308,7 @@ body,
 
 .ed-stage-frame {
   position: relative;
+  direction: ltr;
   overflow: hidden;
   border-radius: 10px;
   border: 1px solid var(--ed-border);
@@ -316,6 +317,9 @@ body,
 }
 
 .ed-stage-iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
   border: none;
   display: block;
 }

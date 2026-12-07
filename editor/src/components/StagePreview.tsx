@@ -82,6 +82,11 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
   const stageSize = STAGE_SIZES[aspectRatio];
   const effectiveScale = zoom === 'fit' ? fitScale : zoom * 0.45;
 
+  // Reset loaded flag when iframe remounts for a new clip or theme
+  useEffect(() => {
+    setIframeLoaded(false);
+  }, [clip, theme]);
+
   // Recompute fit scale when viewport resizes or aspect ratio changes
   useEffect(() => {
     const el = viewportRef.current;
@@ -182,6 +187,9 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
             title={`معاينة المقطع ${clip}`}
             className="ed-stage-iframe"
             style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
               width: `${stageSize.width}px`,
               height: `${stageSize.height}px`,
               transform: `scale(${effectiveScale})`,
