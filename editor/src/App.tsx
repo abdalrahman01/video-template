@@ -8,6 +8,7 @@ import {
   type TransitionType,
   type ValidationIssue,
   type VideoContent,
+  type WordTimingEntry,
 } from '@video-editor/schema';
 import {
   connectClipSync,
@@ -26,6 +27,7 @@ import {
 } from './components/StagePreview.js';
 import { TimelineDock, type WordTiming } from './components/TimelineDock.js';
 import type { ActiveWordAnchor } from './components/FieldEditor.js';
+import { ValidationPanel } from './components/validation/ValidationPanel.js';
 import {
   createEditorStore,
   createPatchCommand,
@@ -106,6 +108,25 @@ export const EditorApp: React.FC<EditorAppProps> = ({
 
   const [conflictAlert, setConflictAlert] = useState<string | null>(null);
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>([]);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [loadedWords, setLoadedWords] = useState<WordTimingEntry[]>([]);
+  const [loadedWaveformPeaks, setLoadedWaveformPeaks] = useState<number[] | undefined>(undefined);
+
+  const effectiveWords: readonly WordTimingEntry[] =
+    words.length > 0
+      ? words.map((w) => ({ text: w.text, start: w.start, end: w.end }))
+      : loadedWords;
+  const timelineWords: readonly WordTiming[] = useMemo(
+    () =>
+      effectiveWords.map((w, wordIndex) => ({
+        wordIndex,
+        text: w.text,
+        start: w.start,
+        end: w.end,
+      })),
+    [effectiveWords],
+  );
+  const effectiveWaveformPeaks = waveformPeaks ?? loadedWaveformPeaks;
 
   const connRef = useRef<SyncConnection | null>(null);
 
@@ -149,10 +170,26 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         const resolved = doc.valid ? doc.content : doc.lastValidContent;
         store.hydrate(resolved, doc.revision);
         setValidationIssues(doc.valid ? [] : doc.issues);
+        setParseError(doc.valid ? null : (doc.parseError ?? null));
         if (resolved?.meta.theme) setTheme(resolved.meta.theme);
       })
       .catch(() => {
         // Handled by connection badge
+      });
+
+    // Load words transcript (content/<clip>.words.json)
+    void fetch(`/api/clips/${encodeURIComponent(clip)}/words`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { exists?: boolean; document?: { words?: WordTimingEntry[] } | null } | null) => {
+        if (!active) return;
+        if (data?.exists && Array.isArray(data.document?.words)) {
+          setLoadedWords(data.document.words);
+        } else {
+          setLoadedWords([]);
+        }
+      })
+      .catch(() => {
+        if (active) setLoadedWords([]);
       });
 
     const handleWsMessage = (msg: ServerWsMessage) => {
@@ -162,12 +199,14 @@ export const EditorApp: React.FC<EditorAppProps> = ({
           const resolved = msg.valid ? msg.content : msg.lastValidContent;
           if (resolved) store.hydrate(resolved, msg.revision);
           setValidationIssues(msg.valid ? [] : msg.issues);
+          setParseError(msg.valid ? null : (msg.parseError ?? null));
           break;
         }
         case 'patch':
         case 'external_update': {
           store.applyExternalUpdate(msg.content, msg.revision);
           setValidationIssues([]);
+          setParseError(null);
           break;
         }
         case 'ack': {
@@ -189,6 +228,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
             store.applyExternalUpdate(msg.lastValidContent, msg.revision);
           }
           setValidationIssues(msg.issues);
+          setParseError(msg.parseError ?? null);
           break;
         }
         case 'invalid': {
@@ -433,6 +473,44 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   const duration = content?.meta.duration ?? 20;
   const activeSceneTransition = content?.scenes[activeSceneIdx]?.transitionIn;
 
+  const handleSaveWords = useCallback(
+    async (nextWords: WordTimingEntry[]) => {
+      setLoadedWords(nextWords);
+      if (offline) return;
+      const res = await fetch(`/api/clips/${encodeURIComponent(clip)}/words`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          document: { version: 1, language: 'ar', words: nextWords },
+        }),
+      });
+      if (!res.ok) {
+        throw new Error('تعذّر حفظ ملف الكلمات على الخادم المحلي');
+      }
+    },
+    [clip, offline],
+  );
+
+  const handleMediaUploaded = useCallback(() => {
+    if (offline) return;
+    void fetchClipDocument(clip)
+      .then((doc) => {
+        const resolved = doc.valid ? doc.content : doc.lastValidContent;
+        if (resolved) store.applyExternalUpdate(resolved, doc.revision);
+      })
+      .catch(() => {
+        // WS update will also synchronize
+      });
+  }, [clip, offline, store]);
+
+  const handleWaveformReady = useCallback((_mediaKey: string, peaks: number[]) => {
+    if (peaks.length > 0) {
+      setLoadedWaveformPeaks(peaks);
+    }
+  }, []);
+
+  const hasValidationError = Boolean(parseError) || validationIssues.length > 0;
+
   return (
     <div className="ed-shell" dir="rtl" lang="ar" data-editor-theme={theme}>
       {/* Top Header Toolbar */}
@@ -580,15 +658,15 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         <div className="ed-header-group">
           <span
             className={`ed-status ${
-              validationIssues.length > 0
+              hasValidationError
                 ? 'is-error'
                 : syncStatus === 'connected'
                   ? 'is-connected'
                   : ''
             }`}
           >
-            {validationIssues.length > 0
-              ? `أخطاء مخطط (${validationIssues.length})`
+            {hasValidationError
+              ? `أخطاء مخطط (${validationIssues.length || 1})`
               : syncStatus === 'connected'
                 ? `متصل · v${revision}`
                 : syncStatus === 'connecting'
@@ -612,23 +690,34 @@ export const EditorApp: React.FC<EditorAppProps> = ({
             </button>
           </div>
         )}
-        {validationIssues.length > 0 && (
-          <div className="ed-banner" role="alert">
-            <span>
-              ❌ خطأ في ملف المحتوى (يُعرض آخر إصدار صالح): {validationIssues[0]?.path} —{' '}
-              {validationIssues[0]?.message}
-            </span>
-          </div>
-        )}
+        <ValidationPanel
+          clip={clip}
+          parseError={parseError}
+          issues={validationIssues}
+          hasLastValidContent={content !== null}
+        />
       </div>
 
       {/* Main 3-Column Workspace (RTL: Right = Library, Center = Stage, Left = Properties) */}
       <main className="ed-workspace">
         <LibraryPanel
+          clip={clip}
+          offline={offline}
           mediaMap={content?.media ?? {}}
           activeSceneTransition={activeSceneTransition}
+          words={effectiveWords}
+          playheadTime={playheadTime}
+          selectedWord={activeSelectedWord}
           onAddComponent={handleAddComponent}
           onSelectTransition={handleSelectTransition}
+          onMediaUploaded={handleMediaUploaded}
+          onWaveformReady={handleWaveformReady}
+          onSelectWord={setActiveSelectedWord}
+          onSeek={(t) => {
+            setIsPlaying(false);
+            setPlayheadTime(t);
+          }}
+          onSaveWords={handleSaveWords}
         />
 
         <StagePreview
@@ -670,8 +759,8 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         content={content}
         playheadTime={playheadTime}
         selection={selection}
-        words={words}
-        waveformPeaks={waveformPeaks}
+        words={timelineWords}
+        waveformPeaks={effectiveWaveformPeaks}
         selectedWord={activeSelectedWord}
         onSelect={handleSelect}
         onSeek={(t) => {
