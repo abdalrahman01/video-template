@@ -952,3 +952,163 @@ body,
 .ed-word-text {
   pointer-events: none;
 }
+
+/* Stage Direct-Edit Overlay (Step 6) */
+.ed-stage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  user-select: none;
+  touch-action: none;
+  cursor: default;
+}
+
+.ed-safe-zones {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ed-safe-zone {
+  position: absolute;
+  border: 1px dashed var(--c-accent, var(--ed-accent));
+  pointer-events: none;
+}
+
+.ed-safe-zone.is-action {
+  border-color: var(--c-frame, var(--ed-snap-guide));
+  opacity: 0.7;
+}
+
+.ed-safe-zone.is-title,
+.ed-safe-zone.is-ui {
+  border-color: var(--c-accent, var(--ed-accent));
+  opacity: 0.85;
+}
+
+.ed-safe-zone-label {
+  position: absolute;
+  top: 4px;
+  inset-inline-start: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--c-bgDark, var(--ed-surface));
+  color: var(--c-text, var(--ed-text));
+  font-family: var(--f-body, var(--ed-font));
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.ed-stage-guide {
+  position: absolute;
+  pointer-events: none;
+  z-index: 4;
+  background: var(--c-frame, var(--ed-snap-guide));
+}
+
+.ed-stage-guide.is-stage-center {
+  background: var(--c-accent, var(--ed-accent));
+}
+
+.ed-stage-guide.is-vertical {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.ed-stage-guide.is-horizontal {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.ed-stage-multibox {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  border: 1.5px dashed var(--c-frame, var(--ed-snap-guide));
+  border-radius: 3px;
+}
+
+.ed-stage-selection-box {
+  position: absolute;
+  z-index: 5;
+  border: 2px solid var(--c-accent, var(--ed-accent));
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--c-bgDark, var(--ed-bg));
+}
+
+.ed-stage-selection-box.is-movable {
+  cursor: move;
+}
+
+.ed-stage-selection-box.is-dragging {
+  cursor: grabbing;
+  border-style: dashed;
+}
+
+.ed-stage-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1.5px solid var(--c-accent, var(--ed-accent));
+  background: var(--c-bgDark, var(--ed-surface));
+  z-index: 6;
+}
+
+.ed-stage-handle.is-nw {
+  top: -5px;
+  left: -5px;
+  cursor: nwse-resize;
+}
+
+.ed-stage-handle.is-ne {
+  top: -5px;
+  right: -5px;
+  cursor: nesw-resize;
+}
+
+.ed-stage-handle.is-sw {
+  bottom: -5px;
+  left: -5px;
+  cursor: nesw-resize;
+}
+
+.ed-stage-handle.is-se {
+  bottom: -5px;
+  right: -5px;
+  cursor: nwse-resize;
+}
+
+.ed-stage-inline-wrap {
+  position: absolute;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ed-stage-inline-input {
+  width: 100%;
+  min-width: 120px;
+  height: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 2px solid var(--c-accent, var(--ed-accent));
+  border-radius: var(--ed-radius);
+  background: var(--c-bgDark, var(--ed-surface));
+  color: var(--c-text, var(--ed-text));
+  font-family: var(--f-body, var(--ed-font));
+  font-size: 13px;
+  text-align: center;
+  outline: none;
+}
+
+.ed-stage-inline-input.is-multiline {
+  resize: none;
+  text-align: start;
+}
