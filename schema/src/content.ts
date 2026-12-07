@@ -16,6 +16,9 @@ import {
 /** Current content schema version. */
 export const SCHEMA_VERSION = 1 as const;
 
+/** Relative `$schema` reference for `content/<clip>.json` files in VS Code / Copilot. */
+export const CONTENT_SCHEMA_REF = '../schema/content.schema.json' as const;
+
 export const GalleryStampSchema = z
   .tuple([z.number().min(0), z.string().min(1)])
   .describe('لقطة معاينة في المعرض [الزمن بالثواني، التسمية]');
