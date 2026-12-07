@@ -14,6 +14,9 @@ venv/
 # Generated font cache
 _w2/
 
+# Local media processing cache (waveforms, thumbs, H.264 proxies)
+.media-cache/
+
 # Logs and temporary files
 *.log
 *.tmp

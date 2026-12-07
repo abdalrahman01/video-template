@@ -8,17 +8,31 @@ import {
   type ComponentType,
   type MediaEntry,
   type TransitionType,
+  type WordTimingEntry,
 } from '@video-editor/schema';
 import { TRANSITION_LABELS_AR } from '../theme/palettes.js';
+import type { ActiveWordAnchor } from './FieldEditor.js';
+import { MediaUploadDropzone } from './media/MediaUploadDropzone.js';
 import { COMPONENT_DRAG_MIME } from './timeline/types.js';
+import { TranscriptEditor } from './transcript/TranscriptEditor.js';
 
-type LibraryTab = 'components' | 'transitions' | 'media';
+type LibraryTab = 'components' | 'transitions' | 'media' | 'transcript';
 
 export interface LibraryPanelProps {
+  clip?: string;
+  offline?: boolean;
   mediaMap: Record<string, MediaEntry>;
   activeSceneTransition?: TransitionType;
+  words?: readonly WordTimingEntry[];
+  playheadTime?: number;
+  selectedWord?: ActiveWordAnchor | null;
   onAddComponent: (type: ComponentType) => void;
   onSelectTransition: (transition: TransitionType) => void;
+  onMediaUploaded?: (mediaKey: string, src: string) => void;
+  onWaveformReady?: (mediaKey: string, peaks: number[]) => void;
+  onSelectWord?: (word: ActiveWordAnchor) => void;
+  onSeek?: (time: number) => void;
+  onSaveWords?: (nextWords: WordTimingEntry[]) => Promise<void> | void;
 }
 
 const CATEGORY_ORDER: readonly ComponentCategory[] = [
@@ -29,10 +43,20 @@ const CATEGORY_ORDER: readonly ComponentCategory[] = [
 ];
 
 export const LibraryPanel: React.FC<LibraryPanelProps> = ({
+  clip = 'sample',
+  offline = false,
   mediaMap,
   activeSceneTransition,
+  words = [],
+  playheadTime = 0,
+  selectedWord = null,
   onAddComponent,
   onSelectTransition,
+  onMediaUploaded,
+  onWaveformReady,
+  onSelectWord,
+  onSeek,
+  onSaveWords,
 }) => {
   const [tab, setTab] = useState<LibraryTab>('components');
   const [query, setQuery] = useState('');
@@ -88,6 +112,15 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
           onClick={() => setTab('media')}
         >
           الوسائط ({mediaEntries.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'transcript'}
+          className={`ed-tab ${tab === 'transcript' ? 'is-active' : ''}`}
+          onClick={() => setTab('transcript')}
+        >
+          السكريبت{words.length > 0 ? ` (${words.length})` : ''}
         </button>
       </div>
 
@@ -167,6 +200,12 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
 
       {tab === 'media' && (
         <div className="ed-panel-body">
+          <MediaUploadDropzone
+            clip={clip}
+            disabled={offline}
+            onMediaUploaded={onMediaUploaded}
+            onWaveformReady={onWaveformReady}
+          />
           {mediaEntries.length === 0 ? (
             <div className="ed-empty">لا توجد وسائط معرّفة في قسم media لهذا الملف.</div>
           ) : (
@@ -184,6 +223,20 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {tab === 'transcript' && (
+        <div className="ed-panel-body">
+          <TranscriptEditor
+            clip={clip}
+            words={words}
+            playheadTime={playheadTime}
+            selectedWord={selectedWord}
+            onSelectWord={(w) => onSelectWord?.(w)}
+            onSeek={(t) => onSeek?.(t)}
+            onSaveWords={(nextWords) => onSaveWords?.(nextWords)}
+          />
         </div>
       )}
     </aside>

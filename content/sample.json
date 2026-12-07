@@ -1,4 +1,5 @@
 {
+ "$schema": "../schema/content.schema.json",
  "meta": {"title": "عينة — افتتاحية الفيديو المرجعي", "theme": "sham-riyada", "fps": 30, "duration": 21.0},
  "brand": {"cardTitle": "علم الأبراج والخرائط الفلكية أغرب أنواع الكفر | ووكالة ناسا تعلن : جدول الأبراج بالتاريخ غلط تماما !",
            "cardSubtitle": "علم الأبراج والطالع"},
