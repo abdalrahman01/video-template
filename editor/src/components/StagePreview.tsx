@@ -1,22 +1,31 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   STAGE_SIZES,
   type AspectRatio,
   type ThemeName,
   type VideoContent,
 } from '@video-editor/schema';
+import type { JsonPatchOp } from '../api/syncClient.js';
 import { formatTimecode } from '../utils/itemFactory.js';
+import type { SelectionTarget } from './PropertiesPanel.js';
+import { StageOverlay } from './stage/StageOverlay.js';
+import type { EngineHitItem, EngineItemBounds } from './stage/types.js';
+
+export type { EngineHitItem, EngineItemBounds } from './stage/types.js';
 
 export type ZoomMode = 'fit' | 0.5 | 0.75 | 1;
 
 export interface EngineIframeHandle {
   ready?: Promise<void>;
   load?: (content: VideoContent) => Promise<void> | void;
+  applyPatch?: (ops: JsonPatchOp[]) => Promise<void> | void;
   seek?: (t: number) => Promise<void> | void;
   play?: () => void;
   pause?: () => void;
   time?: () => number;
   duration?: number;
+  boundsOf?: (itemId: string) => EngineItemBounds | null;
+  itemsAt?: (x: number, y: number, t?: number) => EngineHitItem[];
 }
 
 export interface StagePreviewProps {
@@ -32,6 +41,16 @@ export interface StagePreviewProps {
   onSeek: (time: number) => void;
   onTogglePlay: () => void;
   onTimeSync: (time: number) => void;
+  /** Optional active selection for direct-edit bounding box & handles. */
+  selection?: SelectionTarget;
+  /** Optional multi-selected item IDs for secondary highlight boxes. */
+  selectedItemIds?: readonly string[];
+  /** Optional callback invoked when clicking items or empty stage on the overlay. */
+  onSelect?: (target: SelectionTarget, opts?: { additive?: boolean }) => void;
+  /** Optional callback invoked when direct stage edits emit RFC 6902 JSON Patch ops. */
+  onPatch?: (ops: JsonPatchOp[]) => void;
+  /** Optional engine API override (used in unit/component tests without a live iframe). */
+  engineApiOverride?: EngineIframeHandle | null;
 }
 
 export const StagePreview: React.FC<StagePreviewProps> = ({
@@ -47,11 +66,18 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
   onSeek,
   onTogglePlay,
   onTimeSync,
+  selection,
+  selectedItemIds,
+  onSelect,
+  onPatch,
+  engineApiOverride,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [fitScale, setFitScale] = useState(0.35);
   const [iframeLoaded, setIframeLoaded] = useState(false);
+  const [showSafeZones, setShowSafeZones] = useState(false);
+  const [boundsVersion, setBoundsVersion] = useState(0);
 
   const stageSize = STAGE_SIZES[aspectRatio];
   const effectiveScale = zoom === 'fit' ? fitScale : zoom * 0.45;
@@ -79,32 +105,41 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
     return () => window.removeEventListener('resize', update);
   }, [stageSize.width, stageSize.height]);
 
-  const getVideoApi = (): EngineIframeHandle | null => {
+  const getVideoApi = useCallback((): EngineIframeHandle | null => {
+    if (engineApiOverride !== undefined) {
+      return engineApiOverride;
+    }
     try {
       const win = iframeRef.current?.contentWindow as (Window & { __video?: EngineIframeHandle }) | null;
       return win?.__video ?? null;
     } catch {
       return null;
     }
-  };
+  }, [engineApiOverride]);
 
   // Push updated content to iframe engine whenever revision changes
   useEffect(() => {
     if (!iframeLoaded || !content) return;
     const api = getVideoApi();
     if (api?.load) {
-      void Promise.resolve(api.load(content)).then(() => {
-        api.seek?.(playheadTime);
-      });
+      void Promise.resolve(api.load(content)).then(() =>
+        Promise.resolve(api.seek?.(playheadTime)).then(() => {
+          setBoundsVersion((v) => v + 1);
+        }),
+      );
     }
-  }, [iframeLoaded, revision, content]);
+  }, [iframeLoaded, revision, content, getVideoApi]);
 
   // Seek engine when playheadTime changes externally (while paused)
   useEffect(() => {
     if (!iframeLoaded || isPlaying) return;
     const api = getVideoApi();
-    api?.seek?.(playheadTime);
-  }, [iframeLoaded, playheadTime, isPlaying]);
+    if (api?.seek) {
+      void Promise.resolve(api.seek(playheadTime)).then(() => {
+        setBoundsVersion((v) => v + 1);
+      });
+    }
+  }, [iframeLoaded, playheadTime, isPlaying, getVideoApi]);
 
   // Play/pause engine and poll time while playing
   useEffect(() => {
@@ -125,11 +160,12 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
     }
     api?.pause?.();
     return undefined;
-  }, [iframeLoaded, isPlaying, onTimeSync]);
+  }, [iframeLoaded, isPlaying, onTimeSync, getVideoApi]);
 
   const embedSrc = `/embed/${encodeURIComponent(clip)}?theme=${encodeURIComponent(theme)}`;
   const scaledW = Math.round(stageSize.width * effectiveScale);
   const scaledH = Math.round(stageSize.height * effectiveScale);
+  const activeEngineApi = getVideoApi();
 
   return (
     <section className="ed-stage-col" aria-label="المسرح والمعاينة">
@@ -151,7 +187,24 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
               transform: `scale(${effectiveScale})`,
               transformOrigin: 'top left',
             }}
-            onLoad={() => setIframeLoaded(true)}
+            onLoad={() => {
+              setIframeLoaded(true);
+              setBoundsVersion((v) => v + 1);
+            }}
+          />
+          <StageOverlay
+            aspectRatio={aspectRatio}
+            effectiveScale={effectiveScale}
+            playheadTime={playheadTime}
+            revision={revision}
+            content={content}
+            selection={selection}
+            selectedItemIds={selectedItemIds}
+            showSafeZones={showSafeZones}
+            engineApi={activeEngineApi}
+            boundsVersion={boundsVersion}
+            onSelect={onSelect}
+            onPatch={onPatch}
           />
         </div>
       </div>
@@ -181,6 +234,15 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
             onClick={() => onSeek(Math.min(duration, Number((playheadTime + 0.1).toFixed(2))))}
           >
             +0.1ث
+          </button>
+          <button
+            type="button"
+            className={`ed-btn ed-btn-subtle${showSafeZones ? ' is-active' : ''}`}
+            aria-pressed={showSafeZones}
+            title="إظهار أو إخفاء مناطق الأمان"
+            onClick={() => setShowSafeZones((prev) => !prev)}
+          >
+            مناطق الأمان
           </button>
         </div>
 
