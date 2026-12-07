@@ -8,7 +8,16 @@ export {
   type PropertiesPanelProps,
   type SelectionTarget,
 } from './components/PropertiesPanel.js';
-export { StagePreview, type StagePreviewProps, type ZoomMode } from './components/StagePreview.js';
+export {
+  StagePreview,
+  type EngineIframeHandle,
+  type StagePreviewProps,
+  type ZoomMode,
+} from './components/StagePreview.js';
+export { StageOverlay, type StageOverlayProps } from './components/stage/StageOverlay.js';
+export { getSafeZones } from './components/stage/safeZones.js';
+export { collectAlignmentCandidates, snapBoundsPosition } from './components/stage/alignment.js';
+export * from './store/index.js';
 export { TimelineDock, type TimelineDockProps, type WordTiming } from './components/TimelineDock.js';
 export {
   collectFootageSegments,

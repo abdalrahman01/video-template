@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ASPECT_RATIOS,
   THEME_NAMES,
@@ -19,9 +19,20 @@ import {
 } from './api/syncClient.js';
 import { LibraryPanel } from './components/LibraryPanel.js';
 import { PropertiesPanel, type SelectionTarget } from './components/PropertiesPanel.js';
-import { StagePreview, type ZoomMode } from './components/StagePreview.js';
+import {
+  StagePreview,
+  type EngineIframeHandle,
+  type ZoomMode,
+} from './components/StagePreview.js';
 import { TimelineDock, type WordTiming } from './components/TimelineDock.js';
 import type { ActiveWordAnchor } from './components/FieldEditor.js';
+import {
+  createEditorStore,
+  createPatchCommand,
+  handleEditorKeyDown,
+  useEditorStore,
+  type CommandExecutionResult,
+} from './store/index.js';
 import { THEME_PALETTES } from './theme/palettes.js';
 import { createDefaultItem, createUniqueItemId } from './utils/itemFactory.js';
 
@@ -40,47 +51,8 @@ export interface EditorAppProps {
   waveformPeaks?: readonly number[];
   /** Optional callback fired whenever JSON Patch ops are dispatched. */
   onPatchDispatched?: (ops: JsonPatchOp[]) => void;
-}
-
-/** Minimal local RFC 6902 patch applier so UI responds instantaneously before server ack. */
-function applyLocalPatch(doc: VideoContent, ops: JsonPatchOp[]): VideoContent {
-  const clone = structuredClone(doc) as unknown as Record<string, unknown>;
-  for (const op of ops) {
-    const parts = op.path
-      .split('/')
-      .slice(1)
-      .map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'));
-    if (parts.length === 0) continue;
-
-    let parent: unknown = clone;
-    for (let i = 0; i < parts.length - 1; i++) {
-      const seg = parts[i]!;
-      if (Array.isArray(parent)) {
-        parent = parent[Number(seg)];
-      } else if (parent && typeof parent === 'object') {
-        parent = (parent as Record<string, unknown>)[seg];
-      }
-    }
-    const last = parts[parts.length - 1]!;
-    if (Array.isArray(parent)) {
-      const idx = last === '-' ? parent.length : Number(last);
-      if (op.op === 'add') {
-        parent.splice(idx, 0, structuredClone(op.value));
-      } else if (op.op === 'replace') {
-        parent[idx] = structuredClone(op.value);
-      } else if (op.op === 'remove') {
-        parent.splice(idx, 1);
-      }
-    } else if (parent && typeof parent === 'object') {
-      const rec = parent as Record<string, unknown>;
-      if (op.op === 'add' || op.op === 'replace') {
-        rec[last] = structuredClone(op.value);
-      } else if (op.op === 'remove') {
-        delete rec[last];
-      }
-    }
-  }
-  return clone as unknown as VideoContent;
+  /** Optional engine handle override (useful for deterministic stage tests). */
+  engineApiOverride?: EngineIframeHandle | null;
 }
 
 export const EditorApp: React.FC<EditorAppProps> = ({
@@ -91,21 +63,36 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   words = [],
   waveformPeaks,
   onPatchDispatched,
+  engineApiOverride,
 }) => {
   const queryClip =
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('clip') ?? undefined
       : undefined;
 
+  const storeRef = useRef<ReturnType<typeof createEditorStore> | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = createEditorStore({
+      content: initialContent,
+      revision: initialContent ? 1 : 0,
+    });
+  }
+  const store = storeRef.current;
+
+  const content = useEditorStore(store, (s) => s.content);
+  const revision = useEditorStore(store, (s) => s.revision);
+  const selection = useEditorStore(store, (s) => s.selection);
+  const selectedItems = useEditorStore(store, (s) => s.selectedItems);
+  const undoCount = useEditorStore(store, (s) => s.undoStack.length);
+  const redoCount = useEditorStore(store, (s) => s.redoStack.length);
+  const hasClipboard = useEditorStore(store, (s) => s.clipboard !== null);
+
   const [clips, setClips] = useState<string[]>(initialClip ? [initialClip] : ['sample']);
   const [clip, setClip] = useState<string>(initialClip ?? queryClip ?? 'sample');
-  const [content, setContent] = useState<VideoContent | null>(initialContent);
-  const [revision, setRevision] = useState<number>(initialContent ? 1 : 0);
   const [theme, setTheme] = useState<ThemeName>(initialContent?.meta.theme ?? 'sham-riyada');
   const [zoom, setZoom] = useState<ZoomMode>('fit');
   const [playheadTime, setPlayheadTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [selection, setSelection] = useState<SelectionTarget>({ kind: 'none' });
   const [activeSelectedWord, setActiveSelectedWord] = useState<ActiveWordAnchor | null>(
     selectedWord,
   );
@@ -116,10 +103,23 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   useEffect(() => {
     setActiveSelectedWord(selectedWord);
   }, [selectedWord]);
+
   const [conflictAlert, setConflictAlert] = useState<string | null>(null);
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>([]);
 
   const connRef = useRef<SyncConnection | null>(null);
+
+  const commitCommandResult = useCallback(
+    (result: CommandExecutionResult | null, baseRevision: number) => {
+      if (!result || result.ops.length === 0) return;
+      onPatchDispatched?.(result.ops);
+      setConflictAlert(null);
+      if (!offline) {
+        connRef.current?.sendPatch(result.ops, baseRevision);
+      }
+    },
+    [offline, onPatchDispatched],
+  );
 
   // Load clip list once
   useEffect(() => {
@@ -147,8 +147,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
       .then((doc) => {
         if (!active) return;
         const resolved = doc.valid ? doc.content : doc.lastValidContent;
-        setContent(resolved);
-        setRevision(doc.revision);
+        store.hydrate(resolved, doc.revision);
         setValidationIssues(doc.valid ? [] : doc.issues);
         if (resolved?.meta.theme) setTheme(resolved.meta.theme);
       })
@@ -161,31 +160,34 @@ export const EditorApp: React.FC<EditorAppProps> = ({
       switch (msg.type) {
         case 'init': {
           const resolved = msg.valid ? msg.content : msg.lastValidContent;
-          if (resolved) setContent(resolved);
-          setRevision(msg.revision);
+          if (resolved) store.hydrate(resolved, msg.revision);
           setValidationIssues(msg.valid ? [] : msg.issues);
           break;
         }
         case 'patch':
         case 'external_update': {
-          setContent(msg.content);
-          setRevision(msg.revision);
+          store.applyExternalUpdate(msg.content, msg.revision);
           setValidationIssues([]);
           break;
         }
         case 'ack': {
-          setRevision(msg.revision);
+          const current = store.getState().content;
+          if (current) {
+            store.applyExternalUpdate(current, msg.revision);
+          }
           break;
         }
         case 'conflict': {
-          if (msg.content) setContent(msg.content);
-          setRevision(msg.currentRevision);
+          if (msg.content) {
+            store.applyExternalUpdate(msg.content, msg.currentRevision);
+          }
           setConflictAlert(msg.message);
           break;
         }
         case 'validation_error': {
-          if (msg.lastValidContent) setContent(msg.lastValidContent);
-          setRevision(msg.revision);
+          if (msg.lastValidContent) {
+            store.applyExternalUpdate(msg.lastValidContent, msg.revision);
+          }
           setValidationIssues(msg.issues);
           break;
         }
@@ -211,20 +213,16 @@ export const EditorApp: React.FC<EditorAppProps> = ({
       conn.close();
       connRef.current = null;
     };
-  }, [clip, offline]);
+  }, [clip, offline, store]);
 
   const dispatchPatch = useCallback(
-    (ops: JsonPatchOp[]) => {
-      if (!content || ops.length === 0) return;
-      onPatchDispatched?.(ops);
-      setConflictAlert(null);
-      setContent((prev) => (prev ? applyLocalPatch(prev, ops) : prev));
-      setRevision((r) => r + 1);
-      if (!offline) {
-        connRef.current?.sendPatch(ops, revision);
-      }
+    (ops: JsonPatchOp[], labelAr = 'تعديل') => {
+      if (ops.length === 0) return;
+      const baseRevision = store.getState().revision;
+      const result = store.execute(createPatchCommand(labelAr, ops));
+      commitCommandResult(result, baseRevision);
     },
-    [content, offline, onPatchDispatched, revision],
+    [commitCommandResult, store],
   );
 
   // Determine active scene index from selection or playheadTime
@@ -238,6 +236,98 @@ export const EditorApp: React.FC<EditorAppProps> = ({
     );
     return idx >= 0 ? idx : 0;
   })();
+
+  const handleSelect = useCallback(
+    (target: SelectionTarget, opts?: { additive?: boolean }) => {
+      store.setSelection(target, opts);
+    },
+    [store],
+  );
+
+  const handleUndo = useCallback(() => {
+    const baseRevision = store.getState().revision;
+    const result = store.undo();
+    commitCommandResult(result, baseRevision);
+  }, [commitCommandResult, store]);
+
+  const handleRedo = useCallback(() => {
+    const baseRevision = store.getState().revision;
+    const result = store.redo();
+    commitCommandResult(result, baseRevision);
+  }, [commitCommandResult, store]);
+
+  const handleCopy = useCallback(() => {
+    const text = store.copySelected();
+    if (text && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).catch(() => {
+        // Fallback to in-store clipboard silently
+      });
+    }
+  }, [store]);
+
+  const handleCut = useCallback(() => {
+    const baseRevision = store.getState().revision;
+    const result = store.cutSelected();
+    const text = store.getState().clipboard;
+    if (text && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).catch(() => {
+        // Fallback to in-store clipboard silently
+      });
+    }
+    commitCommandResult(result, baseRevision);
+  }, [commitCommandResult, store]);
+
+  const handlePaste = useCallback(() => {
+    const baseRevision = store.getState().revision;
+    const result = store.pasteAt(playheadTime, { preferredSceneIdx: activeSceneIdx });
+    commitCommandResult(result, baseRevision);
+  }, [activeSceneIdx, commitCommandResult, playheadTime, store]);
+
+  const handleDuplicate = useCallback(() => {
+    const baseRevision = store.getState().revision;
+    const result = store.duplicateSelected();
+    commitCommandResult(result, baseRevision);
+  }, [commitCommandResult, store]);
+
+  const handleDeleteSelected = useCallback(() => {
+    const baseRevision = store.getState().revision;
+    const result = store.deleteSelected();
+    commitCommandResult(result, baseRevision);
+  }, [commitCommandResult, store]);
+
+  const handleSplitScene = useCallback(() => {
+    const baseRevision = store.getState().revision;
+    const result = store.splitSceneAt(activeSceneIdx, playheadTime);
+    commitCommandResult(result, baseRevision);
+  }, [activeSceneIdx, commitCommandResult, playheadTime, store]);
+
+  // Global keyboard shortcuts (Undo/Redo, Copy/Cut/Paste, Duplicate, Delete, Split, Play/Pause)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      handleEditorKeyDown(event, {
+        onUndo: handleUndo,
+        onRedo: handleRedo,
+        onCopy: handleCopy,
+        onCut: handleCut,
+        onPaste: handlePaste,
+        onDuplicate: handleDuplicate,
+        onDelete: handleDeleteSelected,
+        onSplitScene: handleSplitScene,
+        onTogglePlay: () => setIsPlaying((p) => !p),
+      });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    handleCopy,
+    handleCut,
+    handleDeleteSelected,
+    handleDuplicate,
+    handlePaste,
+    handleRedo,
+    handleSplitScene,
+    handleUndo,
+  ]);
 
   const handleAddComponent = useCallback(
     (type: ComponentType) => {
@@ -254,10 +344,10 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         ? [{ op: 'add', path: `/scenes/${activeSceneIdx}/items/-`, value: newItem }]
         : [{ op: 'add', path: `/scenes/${activeSceneIdx}/items`, value: [newItem] }];
 
-      dispatchPatch(ops);
-      setSelection({ kind: 'item', sceneIdx: activeSceneIdx, itemIdx: existingItems.length });
+      dispatchPatch(ops, `إضافة ${type}`);
+      store.setSelection({ kind: 'item', sceneIdx: activeSceneIdx, itemIdx: existingItems.length });
     },
-    [activeSceneIdx, content, dispatchPatch, playheadTime],
+    [activeSceneIdx, content, dispatchPatch, playheadTime, store],
   );
 
   const handleDropComponentOnTimeline = useCallback(
@@ -283,23 +373,27 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         ? [{ op: 'add', path: `/scenes/${clampedSceneIdx}/items/-`, value: newItem }]
         : [{ op: 'add', path: `/scenes/${clampedSceneIdx}/items`, value: [newItem] }];
 
-      dispatchPatch(ops);
+      dispatchPatch(ops, `إسقاط ${type} على الخط الزمني`);
       if (wordAnchor) {
         setActiveSelectedWord(wordAnchor);
       }
-      setSelection({ kind: 'item', sceneIdx: clampedSceneIdx, itemIdx: existingItems.length });
+      store.setSelection({
+        kind: 'item',
+        sceneIdx: clampedSceneIdx,
+        itemIdx: existingItems.length,
+      });
       setIsPlaying(false);
       setPlayheadTime(at);
     },
-    [content, dispatchPatch],
+    [content, dispatchPatch, store],
   );
 
   const handleDeleteItem = useCallback(
     (sceneIdx: number, itemIdx: number) => {
-      dispatchPatch([{ op: 'remove', path: `/scenes/${sceneIdx}/items/${itemIdx}` }]);
-      setSelection({ kind: 'scene', sceneIdx });
+      dispatchPatch([{ op: 'remove', path: `/scenes/${sceneIdx}/items/${itemIdx}` }], 'حذف عنصر');
+      store.setSelection({ kind: 'scene', sceneIdx });
     },
-    [dispatchPatch],
+    [dispatchPatch, store],
   );
 
   const handleSelectTransition = useCallback(
@@ -307,7 +401,10 @@ export const EditorApp: React.FC<EditorAppProps> = ({
       if (!content || !content.scenes[activeSceneIdx]) return;
       const scene = content.scenes[activeSceneIdx]!;
       const op = scene.transitionIn !== undefined ? 'replace' : 'add';
-      dispatchPatch([{ op, path: `/scenes/${activeSceneIdx}/transitionIn`, value: transition }]);
+      dispatchPatch(
+        [{ op, path: `/scenes/${activeSceneIdx}/transitionIn`, value: transition }],
+        'تغيير الانتقال',
+      );
     },
     [activeSceneIdx, content, dispatchPatch],
   );
@@ -316,11 +413,22 @@ export const EditorApp: React.FC<EditorAppProps> = ({
     (nextAspect: AspectRatio) => {
       if (!content) return;
       const op = content.meta.aspectRatio !== undefined ? 'replace' : 'add';
-      dispatchPatch([{ op, path: '/meta/aspectRatio', value: nextAspect }]);
+      dispatchPatch([{ op, path: '/meta/aspectRatio', value: nextAspect }], 'تغيير مقاس الشاشة');
     },
     [content, dispatchPatch],
   );
 
+  const selectedItemIds = useMemo(() => {
+    if (!content) return [];
+    const ids: string[] = [];
+    for (const ref of selectedItems) {
+      const id = ref.itemId ?? content.scenes[ref.sceneIdx]?.items?.[ref.itemIdx]?.id;
+      if (id) ids.push(id);
+    }
+    return ids;
+  }, [content, selectedItems]);
+
+  const hasSelectedItem = selectedItems.length > 0 || selection.kind === 'item';
   const aspectRatio: AspectRatio = content?.meta.aspectRatio ?? '9:16';
   const duration = content?.meta.duration ?? 20;
   const activeSceneTransition = content?.scenes[activeSceneIdx]?.transitionIn;
@@ -337,7 +445,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
             value={clip}
             onChange={(e) => {
               setClip(e.target.value);
-              setSelection({ kind: 'none' });
+              store.clearSelection();
               setPlayheadTime(0);
               setIsPlaying(false);
             }}
@@ -348,6 +456,70 @@ export const EditorApp: React.FC<EditorAppProps> = ({
               </option>
             ))}
           </select>
+        </div>
+
+        {/* Command History & Edit Actions */}
+        <div className="ed-header-group" role="toolbar" aria-label="أوامر التحرير">
+          <button
+            type="button"
+            className="ed-btn ed-btn-subtle"
+            disabled={undoCount === 0}
+            title="تراجع (⌘Z)"
+            aria-label="تراجع"
+            onClick={handleUndo}
+          >
+            ↶ تراجع
+          </button>
+          <button
+            type="button"
+            className="ed-btn ed-btn-subtle"
+            disabled={redoCount === 0}
+            title="إعادة (⇧⌘Z)"
+            aria-label="إعادة"
+            onClick={handleRedo}
+          >
+            ↷ إعادة
+          </button>
+          <button
+            type="button"
+            className="ed-btn ed-btn-subtle"
+            disabled={!hasSelectedItem}
+            title="نسخ (⌘C)"
+            aria-label="نسخ"
+            onClick={handleCopy}
+          >
+            نسخ
+          </button>
+          <button
+            type="button"
+            className="ed-btn ed-btn-subtle"
+            disabled={!hasClipboard}
+            title="لصق عند المؤشر (⌘V)"
+            aria-label="لصق"
+            onClick={handlePaste}
+          >
+            لصق
+          </button>
+          <button
+            type="button"
+            className="ed-btn ed-btn-subtle"
+            disabled={!hasSelectedItem}
+            title="تكرار (⌘D)"
+            aria-label="تكرار"
+            onClick={handleDuplicate}
+          >
+            تكرار
+          </button>
+          <button
+            type="button"
+            className="ed-btn ed-btn-subtle"
+            disabled={!content || content.scenes.length === 0}
+            title="قص المشهد عند مؤشر التشغيل (S)"
+            aria-label="قص المشهد"
+            onClick={handleSplitScene}
+          >
+            قص المشهد
+          </button>
         </div>
 
         <div className="ed-header-group">
@@ -431,7 +603,11 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         {conflictAlert && (
           <div className="ed-banner is-warn" role="alert">
             <span>⚠️ {conflictAlert}</span>
-            <button type="button" className="ed-btn ed-btn-subtle" onClick={() => setConflictAlert(null)}>
+            <button
+              type="button"
+              className="ed-btn ed-btn-subtle"
+              onClick={() => setConflictAlert(null)}
+            >
               إغلاق
             </button>
           </div>
@@ -465,6 +641,11 @@ export const EditorApp: React.FC<EditorAppProps> = ({
           isPlaying={isPlaying}
           content={content}
           revision={revision}
+          selection={selection}
+          selectedItemIds={selectedItemIds}
+          onSelect={handleSelect}
+          onPatch={(ops) => dispatchPatch(ops, 'تعديل على المسرح')}
+          engineApiOverride={engineApiOverride}
           onSeek={(t) => {
             setIsPlaying(false);
             setPlayheadTime(t);
@@ -479,7 +660,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
           theme={theme}
           playheadTime={playheadTime}
           selectedWord={activeSelectedWord}
-          onPatch={dispatchPatch}
+          onPatch={(ops) => dispatchPatch(ops, 'تعديل خاصية')}
           onDeleteItem={handleDeleteItem}
         />
       </main>
@@ -492,12 +673,12 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         words={words}
         waveformPeaks={waveformPeaks}
         selectedWord={activeSelectedWord}
-        onSelect={setSelection}
+        onSelect={handleSelect}
         onSeek={(t) => {
           setIsPlaying(false);
           setPlayheadTime(t);
         }}
-        onPatch={dispatchPatch}
+        onPatch={(ops) => dispatchPatch(ops, 'تعديل على الخط الزمني')}
         onSelectWord={setActiveSelectedWord}
         onDropComponent={handleDropComponentOnTimeline}
       />
