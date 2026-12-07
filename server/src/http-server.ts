@@ -6,6 +6,8 @@ import path from 'node:path';
 import { ContentStore } from './content-store.js';
 import type { JsonPatchOp } from './json-patch.js';
 import { renderEmbedHtml, renderLiveViewerHtml } from './live-viewer.js';
+import { MediaProcessor } from './media/processor.js';
+import { createMediaRoutes } from './media/routes.js';
 import {
   DEFAULT_HOST,
   DEFAULT_PORT,
@@ -14,6 +16,7 @@ import {
   normalizeClipName,
   resolveSafePath,
 } from './paths.js';
+import { WordsStore, createWordsRoutes } from './words-store.js';
 import { MinimalWebSocketHub } from './ws.js';
 
 export interface LocalSyncServerOptions {
@@ -28,6 +31,8 @@ export interface RunningLocalSyncServer {
   readonly port: number;
   readonly url: string;
   readonly store: ContentStore;
+  readonly wordsStore: WordsStore;
+  readonly mediaProcessor: MediaProcessor;
   close(): Promise<void>;
 }
 
@@ -94,6 +99,11 @@ export async function startLocalSyncServer(
 
   const store = new ContentStore(projectRoot, { debounceMs: options.debounceMs });
   store.startWatching();
+
+  const wordsStore = new WordsStore(projectRoot);
+  const wordsRoutes = createWordsRoutes({ wordsStore });
+  const mediaProcessor = new MediaProcessor({ projectRoot });
+  const mediaRoutes = createMediaRoutes({ projectRoot, store, processor: mediaProcessor });
 
   const wsHub = new MinimalWebSocketHub({
     onConnect: (client) => {
@@ -202,6 +212,16 @@ export async function startLocalSyncServer(
         if (method === 'GET' && pathname === '/api/clips') {
           const clips = await store.listClips();
           sendJson(res, 200, { clips });
+          return;
+        }
+
+        // 2b. Words transcript routes: GET/PUT /api/clips/:clip/words
+        if (await wordsRoutes.handleRequest(req, res, parsedUrl)) {
+          return;
+        }
+
+        // 2c. Local media upload & processing routes: /api/media/*
+        if (await mediaRoutes.handleRequest(req, res, parsedUrl)) {
           return;
         }
 
@@ -448,6 +468,8 @@ export async function startLocalSyncServer(
     port: actualPort,
     url,
     store,
+    wordsStore,
+    mediaProcessor,
     close: async () => {
       unsubscribeExternal();
       store.stopWatching();
