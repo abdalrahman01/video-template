@@ -1,12 +1,29 @@
-# Git LFS tracking for large video and audio assets under media/
-# Existing tracked files remain untouched; new or modified media assets use LFS.
+# Git LFS tracking for large binary media assets under media/
+# Scoped strictly to media/** so golden screenshots, theme subsetted fonts,
+# and text templates (JSON, SVG, HTML, CSS, JS, TS, Markdown) remain regular Git files.
+
+# Video
 media/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
 media/**/*.mov filter=lfs diff=lfs merge=lfs -text
 media/**/*.mkv filter=lfs diff=lfs merge=lfs -text
 media/**/*.webm filter=lfs diff=lfs merge=lfs -text
+media/**/*.m4v filter=lfs diff=lfs merge=lfs -text
+
+# Audio
 media/**/*.m4a filter=lfs diff=lfs merge=lfs -text
 media/**/*.mp3 filter=lfs diff=lfs merge=lfs -text
 media/**/*.wav filter=lfs diff=lfs merge=lfs -text
 media/**/*.aac filter=lfs diff=lfs merge=lfs -text
 media/**/*.ogg filter=lfs diff=lfs merge=lfs -text
 media/**/*.flac filter=lfs diff=lfs merge=lfs -text
+
+# Images (scoped to media/ only — golden test PNGs outside media/ stay in regular Git)
+media/**/*.png filter=lfs diff=lfs merge=lfs -text
+media/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+media/**/*.jpeg filter=lfs diff=lfs merge=lfs -text
+media/**/*.webp filter=lfs diff=lfs merge=lfs -text
+media/**/*.gif filter=lfs diff=lfs merge=lfs -text
+
+# Fonts (scoped to media/ only — small subsetted fonts in themes/ stay in regular Git)
+media/**/*.woff2 filter=lfs diff=lfs merge=lfs -text
+media/**/*.ttf filter=lfs diff=lfs merge=lfs -text
