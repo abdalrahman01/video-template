@@ -28,6 +28,8 @@ describe('live-viewer — audio controls, embed bridge, and media mapping', () =
     const html = await renderLiveViewerHtml(REPO_ROOT, ['sample', 'tajruba'], 'sample', 'sham-riyada');
 
     expect(html).toContain('id="muteBtn"');
+    expect(html).toContain('id="videoAudioBtn"');
+    expect(html).toContain('id="audioStatus"');
     expect(html).toContain('id="hostAudio"');
     expect(html).toContain('id="audioNotice"');
     expect(html).toContain('aria-label="كتم الصوت"');
@@ -35,9 +37,29 @@ describe('live-viewer — audio controls, embed bridge, and media mapping', () =
     expect(html).toContain("event.code !== 'Space'");
     expect(html).toContain('frame.contentWindow.__video');
     expect(html).toContain('api.setExternalAudio');
+    expect(html).toContain('api.setMixVideoAudio');
     expect(html).toContain('api.setMuted(state.muted)');
     expect(html).toContain('api.play()');
     expect(html).toContain('api.pause()');
+  });
+
+  it('generates syntactically valid inline JavaScript in renderLiveViewerHtml and renderEmbedHtml', async () => {
+    const liveHtml = await renderLiveViewerHtml(REPO_ROOT, ['sample', 'tajruba'], 'sample', 'sham-riyada');
+    const liveScripts = [...liveHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? '');
+    expect(liveScripts.length).toBeGreaterThanOrEqual(1);
+    for (const body of liveScripts) {
+      expect(() => new Function(body)).not.toThrow();
+    }
+
+    const sample = JSON.parse(
+      await fsp.readFile(path.join(REPO_ROOT, 'content', 'sample.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    const embedHtml = await renderEmbedHtml(REPO_ROOT, 'sample', sample, 'sham-riyada');
+    const embedScripts = [...embedHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? '');
+    expect(embedScripts.length).toBeGreaterThanOrEqual(1);
+    for (const body of embedScripts) {
+      expect(() => new Function(body)).not.toThrow();
+    }
   });
 
   it('renders embed HTML with setMuted and setExternalAudio postMessage support', async () => {
@@ -408,5 +430,43 @@ describe('engine/core.js — interactive audio playback, mute API, and export de
     expect(api.isExternalAudio()).toBe(true);
     expect(audioEl.muted).toBe(true);
     expect(audioEl.paused).toBe(true);
+  });
+
+  it('unmutes active video footage when setMixVideoAudio(true) is enabled alongside primary audio', async () => {
+    const h = createEngineHarness('');
+    await h.Engine.load(
+      {
+        meta: { duration: 10, fps: 30 },
+        media: {
+          voice: { src: 'media/voice.m4a', audio: true },
+          clip: { src: 'media/clip.mp4' },
+        },
+        scenes: [{ id: 'sc_0', from: 0, to: 10, footage: { media: 'clip', offset: 0 }, items: [] }],
+      },
+      {
+        media: {
+          voice: { url: '/assets/media/voice.m4a', audio: true },
+          clip: { url: '/assets/media/clip.mp4' },
+        },
+      },
+    );
+
+    const vid = h.createdElements.find((el) => el.tagName === 'VIDEO')!;
+    const api = h.sandbox.__video as {
+      play: () => void;
+      setMixVideoAudio: (enabled: boolean) => void;
+      isMixVideoAudio: () => boolean;
+    };
+
+    api.play();
+    expect(api.isMixVideoAudio()).toBe(false);
+    expect(vid.muted).toBe(true);
+
+    api.setMixVideoAudio(true);
+    expect(api.isMixVideoAudio()).toBe(true);
+    expect(vid.muted).toBe(false);
+
+    api.setMixVideoAudio(false);
+    expect(vid.muted).toBe(true);
   });
 });
