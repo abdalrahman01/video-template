@@ -313,6 +313,14 @@ body.embed-mode #ui { display: none !important; }
             reqId,
             muted: window.__video && typeof window.__video.isMuted === 'function' ? window.__video.isMuted() : !!msg.muted
           });
+        } else if (msg.type === 'setExternalAudio') {
+          if (window.__video && typeof window.__video.setExternalAudio === 'function') {
+            window.__video.setExternalAudio(!!msg.enabled);
+          }
+          notifyParent('externalAudio', {
+            reqId,
+            enabled: window.__video && typeof window.__video.isExternalAudio === 'function' ? window.__video.isExternalAudio() : !!msg.enabled
+          });
         } else if (msg.type === 'boundsOf') {
           notifyParent('bounds', { reqId, bounds: Engine.boundsOf(msg.itemId) });
         } else if (msg.type === 'itemsAt') {
@@ -559,7 +567,10 @@ iframe#engineFrame {
     <div class="banners">
       <div id="conflictBanner" class="banner conflict"></div>
       <div id="validationBanner" class="banner validation"></div>
+      <div id="audioNotice" class="banner conflict" role="status" aria-live="polite"></div>
     </div>
+
+    <audio id="hostAudio" preload="auto" aria-hidden="true"></audio>
 
     <main class="stage-wrap">
       <iframe id="engineFrame" allow="autoplay" src="/embed/${encodeURIComponent(activeClip)}?theme=${encodeURIComponent(themeData.themeName)}" title="مسرح المعاينة الحية"></iframe>
@@ -587,7 +598,9 @@ iframe#engineFrame {
       playing: false,
       muted: false,
       ws: null,
-      content: null
+      content: null,
+      audioTrack: null,
+      pendingAudioSeek: null
     };
 
     const frame = document.getElementById('engineFrame');
@@ -598,11 +611,170 @@ iframe#engineFrame {
     const revBadge = document.getElementById('revBadge');
     const conflictBanner = document.getElementById('conflictBanner');
     const validationBanner = document.getElementById('validationBanner');
+    const audioNotice = document.getElementById('audioNotice');
+    const hostAudio = document.getElementById('hostAudio');
     const playBtn = document.getElementById('playBtn');
     const muteBtn = document.getElementById('muteBtn');
     const scrub = document.getElementById('scrub');
     const clock = document.getElementById('clock');
     const sceneStrip = document.getElementById('sceneStrip');
+
+    function encodeSegment(seg) {
+      try {
+        return encodeURIComponent(decodeURIComponent(seg));
+      } catch {
+        return encodeURIComponent(seg);
+      }
+    }
+
+    function toAssetUrl(src) {
+      if (!src || typeof src !== 'string') return '';
+      const trimmed = src.trim();
+      if (!trimmed) return '';
+      if (/^(?:\/|https?:\/\/|data:|blob:)/i.test(trimmed)) return trimmed;
+      const clean = trimmed.replace(/^\.\/+/, '').replace(/\\/g, '/');
+      return '/assets/' + clean.split('/').filter(Boolean).map(encodeSegment).join('/');
+    }
+
+    function resolvePrimaryAudioTrack(content) {
+      if (!content || typeof content !== 'object') return null;
+      const media = content.media || {};
+      for (const [id, entry] of Object.entries(media)) {
+        if (!entry || typeof entry !== 'object' || !entry.audio) continue;
+        const src = typeof entry.src === 'string' ? entry.src.trim() : '';
+        if (!src) continue;
+        return {
+          id,
+          url: toAssetUrl(src),
+          offset: Number.isFinite(Number(entry.audioOffset)) ? Math.max(0, Number(entry.audioOffset)) : 0
+        };
+      }
+      const meta = content.meta || {};
+      const metaAudio = meta.audio;
+      if (metaAudio) {
+        const raw = typeof metaAudio === 'string' ? metaAudio.trim() : (metaAudio.id || metaAudio.src || '');
+        const metaOffset = (typeof metaAudio === 'object' && metaAudio.offset != null) ? metaAudio.offset : (meta.audioOffset || 0);
+        if (raw) {
+          const mediaEntry = media[raw];
+          const src = mediaEntry ? (typeof mediaEntry === 'string' ? mediaEntry : (mediaEntry.src || '')) : raw;
+          if (src) {
+            return {
+              id: raw,
+              url: toAssetUrl(src),
+              offset: Number.isFinite(Number(metaOffset)) ? Math.max(0, Number(metaOffset)) : 0
+            };
+          }
+        }
+      }
+      return null;
+    }
+
+    function showAudioNotice(message) {
+      if (!audioNotice) return;
+      if (!message) {
+        audioNotice.classList.remove('visible');
+        audioNotice.textContent = '';
+        return;
+      }
+      audioNotice.textContent = message;
+      audioNotice.classList.add('visible');
+    }
+
+    function setExternalAudioMode(enabled) {
+      const api = getFrameApi();
+      if (api && typeof api.setExternalAudio === 'function') {
+        api.setExternalAudio(!!enabled);
+      } else {
+        sendToFrame({ type: 'setExternalAudio', enabled: !!enabled });
+      }
+    }
+
+    function seekHostAudio(t) {
+      if (!hostAudio || !state.audioTrack) return;
+      const target = Math.max(0, (state.audioTrack.offset || 0) + Math.max(0, Number(t) || 0));
+      if (hostAudio.readyState >= 1) {
+        const hasDur = Number.isFinite(hostAudio.duration) && hostAudio.duration > 0;
+        const clamped = hasDur ? Math.min(target, Math.max(0, hostAudio.duration - 0.02)) : target;
+        try {
+          if (Math.abs((hostAudio.currentTime || 0) - clamped) > 0.02) {
+            hostAudio.currentTime = clamped;
+          }
+        } catch {}
+        state.pendingAudioSeek = null;
+      } else {
+        state.pendingAudioSeek = target;
+      }
+    }
+
+    function playHostAudio() {
+      if (!hostAudio || !state.audioTrack) return;
+      hostAudio.volume = 1;
+      hostAudio.muted = !!state.muted;
+      const startAt = state.t >= state.duration - 0.01 ? 0 : state.t;
+      seekHostAudio(startAt);
+      const target = Math.max(0, (state.audioTrack.offset || 0) + startAt);
+      const hasDur = Number.isFinite(hostAudio.duration) && hostAudio.duration > 0;
+      if (hasDur && target >= hostAudio.duration - 0.03) return;
+      try {
+        const p = hostAudio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch((err) => {
+            if (err && err.name === 'AbortError') return;
+            if (err && err.name === 'NotAllowedError') {
+              showAudioNotice('تعذّر تشغيل الصوت تلقائياً — اضغط على زر التشغيل مجدداً لتفعيل الصوت.');
+            } else {
+              showAudioNotice('تعذّر تشغيل ملف الصوت — تأكد من وجود الملف وصلاحيته.');
+            }
+          });
+        }
+      } catch {
+        showAudioNotice('تعذّر تشغيل ملف الصوت.');
+      }
+    }
+
+    function syncHostAudioSource(content) {
+      const nextTrack = resolvePrimaryAudioTrack(content);
+      const prevUrl = state.audioTrack ? state.audioTrack.url : '';
+      state.audioTrack = nextTrack;
+      setExternalAudioMode(!!nextTrack);
+      if (!hostAudio) return;
+      if (!nextTrack) {
+        try { hostAudio.pause(); hostAudio.removeAttribute('src'); hostAudio.load(); } catch {}
+        showAudioNotice('');
+        return;
+      }
+      hostAudio.volume = 1;
+      hostAudio.muted = !!state.muted;
+      if (prevUrl !== nextTrack.url) {
+        showAudioNotice('');
+        hostAudio.src = nextTrack.url;
+        seekHostAudio(state.t);
+      }
+    }
+
+    if (hostAudio) {
+      hostAudio.addEventListener('loadedmetadata', () => {
+        if (state.pendingAudioSeek != null) {
+          const hasDur = Number.isFinite(hostAudio.duration) && hostAudio.duration > 0;
+          const clamped = hasDur ? Math.min(state.pendingAudioSeek, Math.max(0, hostAudio.duration - 0.02)) : state.pendingAudioSeek;
+          try { hostAudio.currentTime = clamped; } catch {}
+          state.pendingAudioSeek = null;
+        }
+      });
+      const onHostAudioReady = () => {
+        showAudioNotice('');
+        if (state.playing && state.audioTrack && hostAudio.paused) {
+          playHostAudio();
+        }
+      };
+      hostAudio.addEventListener('canplay', onHostAudioReady);
+      hostAudio.addEventListener('loadeddata', onHostAudioReady);
+      hostAudio.addEventListener('error', () => {
+        if (state.audioTrack) {
+          showAudioNotice('تعذّر تحميل ملف الصوت — تحقق من وجود الملف في مجلد media.');
+        }
+      });
+    }
 
     function setStatus(text, isError) {
       statusText.textContent = text;
@@ -624,6 +796,9 @@ iframe#engineFrame {
 
     function applyMute(nextMuted) {
       state.muted = !!nextMuted;
+      if (hostAudio) {
+        hostAudio.muted = state.muted;
+      }
       if (muteBtn) {
         muteBtn.textContent = state.muted ? '🔇' : '🔊';
         muteBtn.setAttribute('aria-pressed', String(state.muted));
@@ -636,6 +811,9 @@ iframe#engineFrame {
       } else {
         sendToFrame({ type: 'setMuted', muted: state.muted });
       }
+      if (!state.muted && state.playing && state.audioTrack && hostAudio && hostAudio.paused) {
+        playHostAudio();
+      }
     }
 
     function setPlaying(nextPlaying) {
@@ -643,6 +821,9 @@ iframe#engineFrame {
       playBtn.textContent = state.playing ? '❚❚ إيقاف' : '▶ تشغيل';
       const api = getFrameApi();
       if (state.playing) {
+        showAudioNotice('');
+        setExternalAudioMode(!!state.audioTrack);
+        playHostAudio();
         if (api && typeof api.setMuted === 'function') api.setMuted(state.muted);
         if (api && typeof api.play === 'function') {
           api.play();
@@ -650,6 +831,9 @@ iframe#engineFrame {
           sendToFrame({ type: 'play' });
         }
       } else {
+        if (hostAudio) {
+          try { hostAudio.pause(); } catch {}
+        }
         if (api && typeof api.pause === 'function') {
           api.pause();
         } else {
@@ -660,6 +844,7 @@ iframe#engineFrame {
 
     function seekTo(t) {
       updateClock(t);
+      seekHostAudio(t);
       const api = getFrameApi();
       if (api && typeof api.seek === 'function') {
         api.seek(t);
@@ -771,6 +956,7 @@ iframe#engineFrame {
             state.content = msg.content;
             showValidationErrors([], null);
             renderSceneStrip(msg.content);
+            syncHostAudioSource(msg.content);
           } else {
             showValidationErrors(msg.issues, msg.parseError);
           }
@@ -780,6 +966,7 @@ iframe#engineFrame {
           revBadge.textContent = 'المراجعة #' + msg.revision;
           showValidationErrors([], null);
           renderSceneStrip(msg.content);
+          syncHostAudioSource(msg.content);
           setStatus('تم التحديث لحظياً (مراجعة #' + msg.revision + ')', false);
           if (Array.isArray(msg.ops) && msg.ops.length > 0 && msg.ops.length <= 24) {
             sendToFrame({ type: 'applyPatch', ops: msg.ops });
@@ -797,6 +984,7 @@ iframe#engineFrame {
           if (msg.content) {
             state.content = msg.content;
             renderSceneStrip(msg.content);
+            syncHostAudioSource(msg.content);
             sendToFrame({ type: 'load', content: msg.content, preserveTime: true, seekTo: state.t });
           }
         }
@@ -810,11 +998,19 @@ iframe#engineFrame {
       if (msg.type === 'ready' || msg.type === 'loaded' || msg.type === 'patched' || msg.type === 'tick') {
         updateClock(msg.time || 0, msg.duration);
         if (msg.type === 'ready' || msg.type === 'loaded') {
+          setExternalAudioMode(!!state.audioTrack);
           applyMute(state.muted);
+        }
+        if (msg.type === 'tick' && state.playing && state.audioTrack && hostAudio && hostAudio.readyState >= 2 && !hostAudio.seeking) {
+          const target = Math.max(0, (state.audioTrack.offset || 0) + (msg.time || 0));
+          if (Math.abs((hostAudio.currentTime || 0) - target) > 0.35) {
+            try { hostAudio.currentTime = target; } catch {}
+          }
         }
         if (msg.type === 'tick' && state.playing && state.duration > 0 && (msg.time || 0) >= state.duration - 0.005) {
           state.playing = false;
           playBtn.textContent = '▶ تشغيل';
+          if (hostAudio) { try { hostAudio.pause(); } catch {} }
         }
       } else if (msg.type === 'seeked') {
         updateClock(msg.time || 0);
