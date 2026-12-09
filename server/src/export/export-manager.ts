@@ -107,6 +107,79 @@ const VALID_THEME_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const VALID_JOB_ID = /^[A-Za-z0-9_-]{4,64}$/;
 const PROGRESS_PREFIX = 'PROGRESS ';
 
+export const PLAYWRIGHT_INSTALL_CMD = 'python3 -m venv .venv && .venv/bin/pip install playwright';
+export const PLAYWRIGHT_MISSING_ERROR = `مكتبة Playwright غير مثبّتة في بيئة Python المطلوبة للتصدير. يرجى تثبيتها داخل مجلد المشروع عبر الأمر: ${PLAYWRIGHT_INSTALL_CMD}`;
+
+const PLAYWRIGHT_MISSING_RE = /No module named ['"]?playwright['"]?/i;
+
+function isExistingFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export interface ResolvePythonOptions {
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+}
+
+/**
+ * Resolves the Python executable to use for build/render scripts:
+ * 1. `VIDEO_EDITOR_PYTHON` env var (if it points to an existing file)
+ * 2. `<projectRoot>/.venv/bin/python3` then `<projectRoot>/.venv/bin/python`
+ * 3. `<projectRoot>/venv/bin/python3` then `<projectRoot>/venv/bin/python`
+ * 4. On Windows: `<projectRoot>/.venv/Scripts/python.exe` (then `venv/Scripts/python.exe`)
+ * 5. Fallback: `'python3'`
+ */
+export function resolvePythonExecutable(
+  projectRoot: string,
+  options: ResolvePythonOptions = {},
+): string {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+
+  const envPython = env.VIDEO_EDITOR_PYTHON?.trim();
+  if (envPython && isExistingFile(envPython)) {
+    return envPython;
+  }
+
+  const root = path.resolve(projectRoot);
+  const candidates = [
+    path.join(root, '.venv', 'bin', 'python3'),
+    path.join(root, '.venv', 'bin', 'python'),
+    path.join(root, 'venv', 'bin', 'python3'),
+    path.join(root, 'venv', 'bin', 'python'),
+  ];
+
+  if (platform === 'win32') {
+    candidates.push(
+      path.join(root, '.venv', 'Scripts', 'python.exe'),
+      path.join(root, 'venv', 'Scripts', 'python.exe'),
+    );
+  }
+
+  for (const candidate of candidates) {
+    if (isExistingFile(candidate)) {
+      return candidate;
+    }
+  }
+
+  return 'python3';
+}
+
+/**
+ * Converts known export runtime errors into clear, actionable Arabic messages.
+ */
+export function formatExportError(err: unknown): string {
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  if (PLAYWRIGHT_MISSING_RE.test(rawMessage)) {
+    return PLAYWRIGHT_MISSING_ERROR;
+  }
+  return rawMessage;
+}
+
 /**
  * Parses a structured stdout progress line emitted by tools/render.py:
  * `PROGRESS {"percent": 42, "frame": 120, "totalFrames": 300, "etaSec": 12}`
@@ -428,7 +501,9 @@ export class ExportManager {
   constructor(options: ExportManagerOptions) {
     this.projectRoot = path.resolve(options.projectRoot);
     this.outDir = resolveSafePath(this.projectRoot, 'out');
-    this.runner = options.runner ?? createDefaultExportRunner(options.pythonBin ?? 'python3');
+    this.runner =
+      options.runner ??
+      createDefaultExportRunner(options.pythonBin ?? resolvePythonExecutable(this.projectRoot));
     this.revealRunner = options.revealRunner;
     this.dryRunReveal = options.dryRunReveal ?? Boolean(process.env.VITEST);
   }
@@ -546,7 +621,7 @@ export class ExportManager {
           state.error = null;
         } else {
           state.status = 'error';
-          state.error = err instanceof Error ? err.message : String(err);
+          state.error = formatExportError(err);
         }
         state.finishedAt = failedAt;
         state.updatedAt = failedAt;
