@@ -17,6 +17,7 @@ import {
   type ServerWsMessage,
   type SyncConnection,
 } from './api/syncClient.js';
+import { ExportModal } from './components/export/ExportModal.js';
 import { LibraryPanel } from './components/LibraryPanel.js';
 import { PropertiesPanel, type SelectionTarget } from './components/PropertiesPanel.js';
 import {
@@ -106,6 +107,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   }, [selectedWord]);
 
   const [conflictAlert, setConflictAlert] = useState<string | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [loadedWaveformPeaks, setLoadedWaveformPeaks] = useState<number[] | undefined>(undefined);
@@ -656,6 +658,15 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         </div>
 
         <div className="ed-header-group">
+          <button
+            type="button"
+            className="ed-btn"
+            aria-label="تصدير الفيديو"
+            title="تصدير الفيديو بصيغة MP4"
+            onClick={() => setExportModalOpen(true)}
+          >
+            ⬇ تصدير
+          </button>
           <span
             className={`ed-status ${
               hasValidationError
@@ -763,6 +774,15 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         onSelectWord={setActiveSelectedWord}
         onDropComponent={handleDropComponentOnTimeline}
         onDropMedia={handleDropMediaOnTimeline}
+      />
+
+      <ExportModal
+        open={exportModalOpen}
+        clip={clip}
+        theme={theme}
+        duration={duration}
+        onClose={() => setExportModalOpen(false)}
+        offline={offline}
       />
     </div>
   );
