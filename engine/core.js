@@ -365,7 +365,7 @@ E.mediaInfo = id => {
   return { missing: true, label: id + ' (missing)' };
 };
 
-let playing = false, clock0 = 0, start0 = 0, audioEl = null, audioTrack = null, audioMuted = false, externalAudio = false, audioBlocked = false, pendingAudioSeek = null, globalsBound = false, loadSeq = 0;
+let playing = false, clock0 = 0, start0 = 0, audioEl = null, audioTrack = null, audioMuted = false, externalAudio = false, mixVideoAudio = false, audioBlocked = false, pendingAudioSeek = null, globalsBound = false, loadSeq = 0;
 
 function isExportMode() {
   try {
@@ -427,6 +427,11 @@ function shouldMuteVideo(c) {
   if (isExportMode() || !playing || audioMuted) return true;
   if (c.mutedOpt === true) return true;
   if (c.mutedOpt === false) return false;
+  if (mixVideoAudio) return false;
+  const mediaSpec = E.content && E.content.media && E.content.media[c.id];
+  if (mediaSpec && typeof mediaSpec === 'object' && mediaSpec.audio && (!audioTrack || audioTrack.id !== c.id)) {
+    return false;
+  }
   if (audioTrack) return true;
   return false;
 }
@@ -452,7 +457,15 @@ function safePlayMedia(mediaEl, isPrimaryAudio) {
     if (p && typeof p.catch === 'function') {
       p.catch(err => {
         if (err && err.name === 'NotAllowedError') {
-          if (isPrimaryAudio) audioBlocked = true;
+          if (isPrimaryAudio) {
+            audioBlocked = true;
+          } else if (!mediaEl.muted) {
+            mediaEl.muted = true;
+            try {
+              const retry = mediaEl.play();
+              if (retry && typeof retry.catch === 'function') retry.catch(() => {});
+            } catch {}
+          }
         }
       });
     }
@@ -744,6 +757,7 @@ E.setMuted = function (muted) {
   if (!audioMuted) audioBlocked = false;
   applyAudioMuteState();
   if (playing && !isExportMode()) {
+    syncVideos(E.t || 0, false);
     syncAudioPlayback(E.t || 0);
   }
 };
@@ -762,6 +776,18 @@ E.setExternalAudio = function (enabled) {
 
 E.isExternalAudio = function () {
   return !!externalAudio;
+};
+
+E.setMixVideoAudio = function (enabled) {
+  mixVideoAudio = !!enabled;
+  applyAudioMuteState();
+  if (playing && !isExportMode()) {
+    syncVideos(E.t || 0, false);
+  }
+};
+
+E.isMixVideoAudio = function () {
+  return !!mixVideoAudio;
 };
 
 E.load = function (CONTENT, opts = {}) {
@@ -851,6 +877,8 @@ E.load = function (CONTENT, opts = {}) {
     isMuted: () => E.isMuted(),
     setExternalAudio: enabled => E.setExternalAudio(enabled),
     isExternalAudio: () => E.isExternalAudio(),
+    setMixVideoAudio: enabled => E.setMixVideoAudio(enabled),
+    isMixVideoAudio: () => E.isMixVideoAudio(),
     time: () => E.t || 0,
   };
   window.__video = api;
