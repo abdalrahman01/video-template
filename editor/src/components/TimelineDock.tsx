@@ -470,7 +470,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                       title={`المشهد ${sIdx + 1} (${scene.layout}) ${formatTimecode(sceneStart)}–${formatTimecode(sceneEnd)}`}
                       onClick={() => {
                         onSelect({ kind: 'scene', sceneIdx: sIdx });
-                        onSeek(sceneStart);
                       }}
                     >
                       <span>
@@ -506,7 +505,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                     title={`لقطة: ${seg.label} (${seg.src})${seg.offset ? ` · إزاحة ${seg.offset}ث` : ''}`}
                     onClick={() => {
                       onSelect({ kind: 'scene', sceneIdx: seg.sceneIdx });
-                      onSeek(seg.start);
                     }}
                   >
                     <span className="ed-footage-thumb" aria-hidden="true">
@@ -530,7 +528,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   aria-label={`${kf.label} عند ${kf.at}ث`}
                   onClick={() => {
                     onSelect({ kind: 'scene', sceneIdx: kf.sceneIdx });
-                    onSeek(kf.at);
                   }}
                 />
               ))}
@@ -586,7 +583,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                       onPointerDown={(e) => startItemDrag(e, item, 'move')}
                       onClick={() => {
                         onSelect({ kind: 'item', sceneIdx: item.sceneIdx, itemIdx: item.itemIdx });
-                        onSeek(item.start);
                       }}
                     >
                       {item.labelAr}
