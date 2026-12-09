@@ -625,6 +625,32 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ed-selection-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ed-accent);
+  color: var(--ed-accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ed-clipboard-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-end: 6px;
+  border-inline-end: 1px solid var(--ed-border);
+}
+
+.ed-clipboard-group .ed-btn.is-danger:not(:disabled):hover {
+  border-color: var(--ed-danger);
+  color: var(--ed-danger);
 }
 
 .ed-zoom-group {

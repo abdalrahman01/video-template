@@ -3,15 +3,21 @@ import type { VideoContent } from '@video-editor/schema';
 import type { JsonPatchOp } from '../api/syncClient.js';
 import type { SelectionTarget } from '../components/PropertiesPanel.js';
 import {
+  createDeleteFootageCommand,
   createDeleteItemsCommand,
   createDuplicateItemsCommand,
   createMoveItemsToSceneCommand,
+  createPasteFootageCommandWithSelection,
   createPasteItemsCommand,
   createSplitSceneCommand,
+  dedupeValidFootageRefs,
   dedupeValidItemRefs,
   parseClipboardPayload,
+  parseFootageClipboardPayload,
+  serializeFootageForClipboard,
   serializeItemsForClipboard,
   type EditorCommand,
+  type FootageSelectionRef,
   type ItemRef,
 } from './commands.js';
 import { applyJsonPatch } from './patchEngine.js';
@@ -36,6 +42,7 @@ export interface EditorStoreState {
   readonly redoStack: readonly HistoryEntry[];
   readonly selection: SelectionTarget;
   readonly selectedItems: readonly ItemRef[];
+  readonly selectedFootage: readonly FootageSelectionRef[];
   readonly clipboard: string | null;
 }
 
@@ -61,6 +68,8 @@ export interface EditorStore {
   canRedo(): boolean;
   setSelection(target: SelectionTarget, opts?: { additive?: boolean }): void;
   selectItems(refs: readonly ItemRef[]): void;
+  setFootageSelection(ref: FootageSelectionRef, opts?: { additive?: boolean }): void;
+  selectFootage(refs: readonly FootageSelectionRef[]): void;
   clearSelection(): void;
   copySelected(): string | null;
   cutSelected(): CommandExecutionResult | null;
@@ -87,9 +96,27 @@ function reconcileSelection(
   content: VideoContent | null,
   selection: SelectionTarget,
   selectedItems: readonly ItemRef[],
-): { selection: SelectionTarget; selectedItems: ItemRef[] } {
+  selectedFootage: readonly FootageSelectionRef[],
+): {
+  selection: SelectionTarget;
+  selectedItems: ItemRef[];
+  selectedFootage: FootageSelectionRef[];
+} {
   if (!content) {
-    return { selection: { kind: 'none' }, selectedItems: [] };
+    return { selection: { kind: 'none' }, selectedItems: [], selectedFootage: [] };
+  }
+
+  if (selectedFootage.length > 0) {
+    const validFootage = dedupeValidFootageRefs(content, selectedFootage);
+    if (validFootage.length > 0) {
+      const last = validFootage[validFootage.length - 1]!;
+      return {
+        selection: { kind: 'scene', sceneIdx: last.sceneIdx },
+        selectedItems: [],
+        selectedFootage: validFootage,
+      };
+    }
+    return { selection: { kind: 'none' }, selectedItems: [], selectedFootage: [] };
   }
 
   if (selectedItems.length > 0) {
@@ -124,16 +151,17 @@ function reconcileSelection(
       return {
         selection: { kind: 'item', sceneIdx: last.sceneIdx, itemIdx: last.itemIdx },
         selectedItems: resolved,
+        selectedFootage: [],
       };
     }
-    return { selection: { kind: 'none' }, selectedItems: [] };
+    return { selection: { kind: 'none' }, selectedItems: [], selectedFootage: [] };
   }
 
   if (selection.kind === 'scene') {
     if (content.scenes[selection.sceneIdx]) {
-      return { selection, selectedItems: [] };
+      return { selection, selectedItems: [], selectedFootage: [] };
     }
-    return { selection: { kind: 'none' }, selectedItems: [] };
+    return { selection: { kind: 'none' }, selectedItems: [], selectedFootage: [] };
   }
 
   if (selection.kind === 'item') {
@@ -142,12 +170,13 @@ function reconcileSelection(
       return {
         selection,
         selectedItems: [{ sceneIdx: selection.sceneIdx, itemIdx: selection.itemIdx, itemId: direct.id }],
+        selectedFootage: [],
       };
     }
-    return { selection: { kind: 'none' }, selectedItems: [] };
+    return { selection: { kind: 'none' }, selectedItems: [], selectedFootage: [] };
   }
 
-  return { selection: { kind: 'none' }, selectedItems: [] };
+  return { selection: { kind: 'none' }, selectedItems: [], selectedFootage: [] };
 }
 
 function extractAddedItemIds(ops: readonly JsonPatchOp[]): string[] {
@@ -181,6 +210,7 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
     redoStack: [],
     selection: { kind: 'none' },
     selectedItems: [],
+    selectedFootage: [],
     clipboard: null,
   };
 
@@ -223,6 +253,7 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
         ...state,
         selection: { kind: 'item', sceneIdx: last.sceneIdx, itemIdx: last.itemIdx },
         selectedItems: refs,
+        selectedFootage: [],
       });
     }
   }
@@ -248,17 +279,24 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
         redoStack: [],
         selection: { kind: 'none' },
         selectedItems: [],
+        selectedFootage: [],
       });
     },
 
     applyExternalUpdate(content, revision) {
-      const reconciled = reconcileSelection(content, state.selection, state.selectedItems);
+      const reconciled = reconcileSelection(
+        content,
+        state.selection,
+        state.selectedItems,
+        state.selectedFootage,
+      );
       setState({
         ...state,
         content,
         revision,
         selection: reconciled.selection,
         selectedItems: reconciled.selectedItems,
+        selectedFootage: reconciled.selectedFootage,
       });
     },
 
@@ -276,7 +314,12 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
         timestamp: Date.now(),
       };
 
-      const reconciled = reconcileSelection(next, state.selection, state.selectedItems);
+      const reconciled = reconcileSelection(
+        next,
+        state.selection,
+        state.selectedItems,
+        state.selectedFootage,
+      );
       setState({
         ...state,
         content: next,
@@ -284,6 +327,7 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
         redoStack: [],
         selection: reconciled.selection,
         selectedItems: reconciled.selectedItems,
+        selectedFootage: reconciled.selectedFootage,
       });
 
       return { ops: entry.ops, nextContent: next };
@@ -296,7 +340,12 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
 
       const entry = state.undoStack[state.undoStack.length - 1]!;
       const { next } = applyJsonPatch(state.content, entry.inverse);
-      const reconciled = reconcileSelection(next, state.selection, state.selectedItems);
+      const reconciled = reconcileSelection(
+        next,
+        state.selection,
+        state.selectedItems,
+        state.selectedFootage,
+      );
 
       setState({
         ...state,
@@ -305,6 +354,7 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
         redoStack: [...state.redoStack, entry],
         selection: reconciled.selection,
         selectedItems: reconciled.selectedItems,
+        selectedFootage: reconciled.selectedFootage,
       });
 
       return { ops: entry.inverse, nextContent: next };
@@ -317,7 +367,12 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
 
       const entry = state.redoStack[state.redoStack.length - 1]!;
       const { next } = applyJsonPatch(state.content, entry.ops);
-      const reconciled = reconcileSelection(next, state.selection, state.selectedItems);
+      const reconciled = reconcileSelection(
+        next,
+        state.selection,
+        state.selectedItems,
+        state.selectedFootage,
+      );
 
       setState({
         ...state,
@@ -326,6 +381,7 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
         redoStack: state.redoStack.slice(0, -1),
         selection: reconciled.selection,
         selectedItems: reconciled.selectedItems,
+        selectedFootage: reconciled.selectedFootage,
       });
 
       return { ops: entry.ops, nextContent: next };
@@ -345,6 +401,7 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
           ...state,
           selection: { kind: 'none' },
           selectedItems: [],
+          selectedFootage: [],
         });
         return;
       }
@@ -354,6 +411,7 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
           ...state,
           selection: target,
           selectedItems: [],
+          selectedFootage: [],
         });
         return;
       }
@@ -375,6 +433,7 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
           setState({
             ...state,
             selectedItems: remaining,
+            selectedFootage: [],
             selection: last
               ? { kind: 'item', sceneIdx: last.sceneIdx, itemIdx: last.itemIdx }
               : { kind: 'none' },
@@ -384,6 +443,7 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
           setState({
             ...state,
             selectedItems: nextSelected,
+            selectedFootage: [],
             selection: { kind: 'item', sceneIdx: target.sceneIdx, itemIdx: target.itemIdx },
           });
         }
@@ -394,24 +454,84 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
         ...state,
         selection: { kind: 'item', sceneIdx: target.sceneIdx, itemIdx: target.itemIdx },
         selectedItems: [itemRef],
+        selectedFootage: [],
       });
     },
 
     selectItems(refs) {
       if (!state.content) {
-        setState({ ...state, selection: { kind: 'none' }, selectedItems: [] });
+        setState({ ...state, selection: { kind: 'none' }, selectedItems: [], selectedFootage: [] });
         return;
       }
       const valid = dedupeValidItemRefs(state.content, refs);
       if (valid.length === 0) {
-        setState({ ...state, selection: { kind: 'none' }, selectedItems: [] });
+        setState({ ...state, selection: { kind: 'none' }, selectedItems: [], selectedFootage: [] });
         return;
       }
       const last = valid[valid.length - 1]!;
       setState({
         ...state,
         selectedItems: valid,
+        selectedFootage: [],
         selection: { kind: 'item', sceneIdx: last.sceneIdx, itemIdx: last.itemIdx },
+      });
+    },
+
+    setFootageSelection(ref, opts) {
+      const normalized: FootageSelectionRef = {
+        sceneIdx: ref.sceneIdx,
+        cutIdx: ref.cutIdx,
+      };
+
+      if (opts?.additive) {
+        const existingIdx = state.selectedFootage.findIndex(
+          (entry) => entry.sceneIdx === normalized.sceneIdx && entry.cutIdx === normalized.cutIdx,
+        );
+        if (existingIdx >= 0) {
+          const remaining = state.selectedFootage.filter((_, idx) => idx !== existingIdx);
+          const last = remaining[remaining.length - 1];
+          setState({
+            ...state,
+            selectedItems: [],
+            selectedFootage: remaining,
+            selection: last ? { kind: 'scene', sceneIdx: last.sceneIdx } : { kind: 'none' },
+          });
+        } else {
+          const nextFootage = [...state.selectedFootage, normalized];
+          setState({
+            ...state,
+            selectedItems: [],
+            selectedFootage: nextFootage,
+            selection: { kind: 'scene', sceneIdx: normalized.sceneIdx },
+          });
+        }
+        return;
+      }
+
+      setState({
+        ...state,
+        selectedItems: [],
+        selectedFootage: [normalized],
+        selection: { kind: 'scene', sceneIdx: normalized.sceneIdx },
+      });
+    },
+
+    selectFootage(refs) {
+      if (!state.content) {
+        setState({ ...state, selection: { kind: 'none' }, selectedItems: [], selectedFootage: [] });
+        return;
+      }
+      const valid = dedupeValidFootageRefs(state.content, refs);
+      if (valid.length === 0) {
+        setState({ ...state, selection: { kind: 'none' }, selectedItems: [], selectedFootage: [] });
+        return;
+      }
+      const last = valid[valid.length - 1]!;
+      setState({
+        ...state,
+        selectedItems: [],
+        selectedFootage: valid,
+        selection: { kind: 'scene', sceneIdx: last.sceneIdx },
       });
     },
 
@@ -420,11 +540,21 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
         ...state,
         selection: { kind: 'none' },
         selectedItems: [],
+        selectedFootage: [],
       });
     },
 
     copySelected() {
       if (!state.content) return null;
+      if (state.selectedFootage.length > 0) {
+        const serialized = serializeFootageForClipboard(state.content, state.selectedFootage);
+        if (!serialized) return null;
+        setState({
+          ...state,
+          clipboard: serialized,
+        });
+        return serialized;
+      }
       const targets = getActiveItemTargets();
       if (targets.length === 0) return null;
       const serialized = serializeItemsForClipboard(state.content, targets);
@@ -438,6 +568,23 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
 
     cutSelected() {
       if (!state.content) return null;
+      if (state.selectedFootage.length > 0) {
+        const valid = dedupeValidFootageRefs(state.content, state.selectedFootage);
+        if (valid.length === 0) return null;
+        const serialized = serializeFootageForClipboard(state.content, valid);
+        if (!serialized) return null;
+        setState({
+          ...state,
+          clipboard: serialized,
+        });
+        const labelAr = valid.length > 1 ? `قص ${valid.length} لقطات` : 'قص لقطة';
+        const cmd = createDeleteFootageCommand(state.content, valid, labelAr);
+        const res = this.execute(cmd);
+        if (res) {
+          this.clearSelection();
+        }
+        return res;
+      }
       const targets = getActiveItemTargets();
       if (targets.length === 0) return null;
       const serialized = serializeItemsForClipboard(state.content, targets);
@@ -458,6 +605,27 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
     pasteAt(playheadTime, opts) {
       if (!state.content) return null;
       const raw = opts?.clipboardText ?? state.clipboard;
+
+      const footagePayload = parseFootageClipboardPayload(raw);
+      if (footagePayload) {
+        const { command, destSceneIdx, pastedRefs } = createPasteFootageCommandWithSelection(
+          state.content,
+          footagePayload,
+          playheadTime,
+          opts?.preferredSceneIdx,
+        );
+        const res = this.execute(command);
+        if (res && pastedRefs.length > 0) {
+          setState({
+            ...state,
+            selectedItems: [],
+            selectedFootage: pastedRefs,
+            selection: { kind: 'scene', sceneIdx: destSceneIdx },
+          });
+        }
+        return res;
+      }
+
       const payload = parseClipboardPayload(raw);
       if (!payload) return null;
 
@@ -490,6 +658,16 @@ export function createEditorStore(initial: CreateEditorStoreOptions = {}): Edito
 
     deleteSelected() {
       if (!state.content) return null;
+      if (state.selectedFootage.length > 0) {
+        const valid = dedupeValidFootageRefs(state.content, state.selectedFootage);
+        if (valid.length === 0) return null;
+        const cmd = createDeleteFootageCommand(state.content, valid);
+        const res = this.execute(cmd);
+        if (res) {
+          this.clearSelection();
+        }
+        return res;
+      }
       const targets = getActiveItemTargets();
       if (targets.length === 0) return null;
       const cmd = createDeleteItemsCommand(state.content, targets);
