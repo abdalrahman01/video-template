@@ -17,6 +17,8 @@ import {
   formatPrerequisitesReport,
   getBrowserOpenCommand,
   parseCliArgs,
+  PLAYWRIGHT_INSTALL_CMD,
+  resolvePythonExecutable,
   shutdownChildren,
   waitForPort,
 } from '../../scripts/start-editor.mjs';
@@ -103,30 +105,63 @@ test('checkPrerequisites reports errors for missing core deps and soft warnings 
       projectRoot: readyRoot,
       nodeVersion: '22.5.0',
       hasCommand: () => true,
+      hasPlaywright: () => true,
+      env: {},
     });
     assert.equal(okReport.ok, true);
     assert.ok(okReport.checks.every((c) => c.status === 'ok'));
 
-    // Missing ffmpeg/ffprobe/python3 -> soft warnings only, still ok: true
+    // Missing ffmpeg/ffprobe/python3/playwright -> soft warnings only, still ok: true
     const warnReport = checkPrerequisites({
       projectRoot: readyRoot,
       nodeVersion: '22.5.0',
       hasCommand: () => false,
+      hasPlaywright: () => false,
+      env: {},
     });
     assert.equal(warnReport.ok, true);
     const ffmpegCheck = warnReport.checks.find((c) => c.id === 'ffmpeg');
     const ffprobeCheck = warnReport.checks.find((c) => c.id === 'ffprobe');
     const pythonCheck = warnReport.checks.find((c) => c.id === 'python3');
+    const playwrightCheck = warnReport.checks.find((c) => c.id === 'playwright');
     assert.equal(ffmpegCheck?.status, 'warn');
     assert.match(ffmpegCheck?.fix ?? '', /brew install ffmpeg/);
     assert.equal(ffprobeCheck?.status, 'warn');
     assert.equal(pythonCheck?.status, 'warn');
+    assert.equal(playwrightCheck?.status, 'warn');
+    assert.equal(playwrightCheck?.fix, PLAYWRIGHT_INSTALL_CMD);
+
+    // Local .venv/bin/python3 is detected and passed to hasPlaywright
+    const venvPy = path.join(readyRoot, '.venv', 'bin', 'python3');
+    fs.mkdirSync(path.dirname(venvPy), { recursive: true });
+    fs.writeFileSync(venvPy, '#!/bin/sh\n', 'utf8');
+    assert.equal(
+      resolvePythonExecutable(readyRoot, { hasCommand: () => false, env: {}, platform: 'darwin' }),
+      venvPy,
+    );
+    let checkedPython = null;
+    const venvReport = checkPrerequisites({
+      projectRoot: readyRoot,
+      nodeVersion: '22.5.0',
+      hasCommand: () => false,
+      hasPlaywright: (py) => {
+        checkedPython = py;
+        return true;
+      },
+      env: {},
+      platform: 'darwin',
+    });
+    assert.equal(checkedPython, venvPy);
+    assert.equal(venvReport.checks.find((c) => c.id === 'python3')?.status, 'ok');
+    assert.equal(venvReport.checks.find((c) => c.id === 'playwright')?.status, 'ok');
 
     // Old Node version -> error
     const oldNodeReport = checkPrerequisites({
       projectRoot: readyRoot,
       nodeVersion: '18.19.0',
       hasCommand: () => true,
+      hasPlaywright: () => true,
+      env: {},
     });
     assert.equal(oldNodeReport.ok, false);
     assert.equal(oldNodeReport.checks.find((c) => c.id === 'node')?.status, 'error');

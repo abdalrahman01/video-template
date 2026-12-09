@@ -6,7 +6,11 @@ import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ExportManager,
+  PLAYWRIGHT_INSTALL_CMD,
+  PLAYWRIGHT_MISSING_ERROR,
+  formatExportError,
   parseProgressLine,
+  resolvePythonExecutable,
   type ExportProcessRunner,
   type ExportRunContext,
 } from './export-manager.js';
@@ -302,5 +306,96 @@ describe('ExportManager & createExportRoutes', () => {
     // Non-export route returns unhandled (false -> 404 from test wrapper)
     const nonExportRes = await invokeRoute(routes, 'GET', '/api/health');
     expect(nonExportRes.status).toBe(404);
+  });
+
+  it('converts missing playwright ModuleNotFoundError into a clear Arabic error with install command', async () => {
+    const failingRunner: ExportProcessRunner = async (ctx) => {
+      ctx.onStatus('rendering');
+      throw new Error(
+        "فشلت عملية التصدير: Traceback (most recent call last):\nModuleNotFoundError: No module named 'playwright'",
+      );
+    };
+
+    const manager = new ExportManager({ projectRoot: tmpRoot, runner: failingRunner });
+    const routes = createExportRoutes({ projectRoot: tmpRoot, manager });
+
+    const startRes = await invokeRoute(routes, 'POST', '/api/export/sample', { quality: 'draft' });
+    expect(startRes.status).toBe(202);
+    const { jobId } = startRes.json<{ jobId: string }>();
+
+    let failedJob: Record<string, unknown> = {};
+    await waitFor(async () => {
+      const pollRes = await invokeRoute(routes, 'GET', `/api/export/jobs/${jobId}`);
+      expect(pollRes.status).toBe(200);
+      failedJob = pollRes.json<Record<string, unknown>>();
+      return failedJob.status === 'error';
+    });
+
+    expect(failedJob.error).toBe(PLAYWRIGHT_MISSING_ERROR);
+    expect(String(failedJob.error)).toContain(PLAYWRIGHT_INSTALL_CMD);
+    expect(String(failedJob.error)).toContain('Playwright');
+    expect(formatExportError(new Error('ffmpeg exited with code 1'))).toBe(
+      'ffmpeg exited with code 1',
+    );
+  });
+});
+
+describe('resolvePythonExecutable', () => {
+  let tmpRoot: string;
+
+  beforeEach(async () => {
+    tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'video-python-resolve-'));
+  });
+
+  afterEach(async () => {
+    await fsp.rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  async function touch(relPath: string): Promise<string> {
+    const full = path.join(tmpRoot, relPath);
+    await fsp.mkdir(path.dirname(full), { recursive: true });
+    await fsp.writeFile(full, '#!/bin/sh\n', 'utf8');
+    return full;
+  }
+
+  it('falls back to python3 when no virtual environment or env override exists', () => {
+    expect(resolvePythonExecutable(tmpRoot, { env: {}, platform: 'darwin' })).toBe('python3');
+  });
+
+  it('follows priority: VIDEO_EDITOR_PYTHON > .venv/bin/python3 > .venv/bin/python > venv/bin/python3 > venv/bin/python', async () => {
+    const venvPy = await touch(path.join('venv', 'bin', 'python'));
+    expect(resolvePythonExecutable(tmpRoot, { env: {}, platform: 'darwin' })).toBe(venvPy);
+
+    const venvPy3 = await touch(path.join('venv', 'bin', 'python3'));
+    expect(resolvePythonExecutable(tmpRoot, { env: {}, platform: 'darwin' })).toBe(venvPy3);
+
+    const dotVenvPy = await touch(path.join('.venv', 'bin', 'python'));
+    expect(resolvePythonExecutable(tmpRoot, { env: {}, platform: 'darwin' })).toBe(dotVenvPy);
+
+    const dotVenvPy3 = await touch(path.join('.venv', 'bin', 'python3'));
+    expect(resolvePythonExecutable(tmpRoot, { env: {}, platform: 'darwin' })).toBe(dotVenvPy3);
+
+    // Non-existent VIDEO_EDITOR_PYTHON is ignored
+    expect(
+      resolvePythonExecutable(tmpRoot, {
+        env: { VIDEO_EDITOR_PYTHON: path.join(tmpRoot, 'does-not-exist') },
+        platform: 'darwin',
+      }),
+    ).toBe(dotVenvPy3);
+
+    // Existing VIDEO_EDITOR_PYTHON takes highest precedence
+    const customPy = await touch(path.join('custom', 'python3'));
+    expect(
+      resolvePythonExecutable(tmpRoot, {
+        env: { VIDEO_EDITOR_PYTHON: customPy },
+        platform: 'darwin',
+      }),
+    ).toBe(customPy);
+  });
+
+  it('detects Windows .venv/Scripts/python.exe when platform is win32', async () => {
+    const winPy = await touch(path.join('.venv', 'Scripts', 'python.exe'));
+    expect(resolvePythonExecutable(tmpRoot, { env: {}, platform: 'darwin' })).toBe('python3');
+    expect(resolvePythonExecutable(tmpRoot, { env: {}, platform: 'win32' })).toBe(winPy);
   });
 });
