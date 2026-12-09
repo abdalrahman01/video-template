@@ -26,6 +26,8 @@ export interface EngineIframeHandle {
   isMuted?: () => boolean;
   setExternalAudio?: (enabled: boolean) => void;
   isExternalAudio?: () => boolean;
+  setMixVideoAudio?: (enabled: boolean) => void;
+  isMixVideoAudio?: () => boolean;
   time?: () => number;
   duration?: number;
   boundsOf?: (itemId: string) => EngineItemBounds | null;
@@ -150,18 +152,44 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const hostAudioRef = useRef<HTMLAudioElement | null>(null);
   const pendingHostSeekRef = useRef<number | null>(null);
+  const prevAudioUrlRef = useRef<string>('');
+  const loadReqSeqRef = useRef(0);
   const [fitScale, setFitScale] = useState(0.35);
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [showSafeZones, setShowSafeZones] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [mixVideoAudio, setMixVideoAudio] = useState(false);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
   const [boundsVersion, setBoundsVersion] = useState(0);
   const gestureActionRef = useRef<'play' | 'pause' | null>(null);
-  const isMutedRef = useRef(false);
-  isMutedRef.current = isMuted;
 
   const hostAudioTrack = useMemo(() => resolvePrimaryAudioTrack(content), [content]);
-  const hasHostAudio = hostAudioTrack !== null;
+  const hostAudioUrl = hostAudioTrack?.url ?? '';
+  const hostAudioOffset = hostAudioTrack?.offset ?? 0;
+  const hostAudioLabel = hostAudioTrack?.label ?? '';
+  const hasHostAudio = hostAudioUrl.length > 0;
+
+  const hasVideoFootage = useMemo(() => {
+    if (!content?.scenes) return false;
+    return content.scenes.some((sc) => {
+      const footage = (sc as { footage?: unknown }).footage;
+      if (!footage) return false;
+      return Array.isArray(footage) ? footage.length > 0 : true;
+    });
+  }, [content]);
+
+  const isMutedRef = useRef(false);
+  isMutedRef.current = isMuted;
+  const mixVideoAudioRef = useRef(false);
+  mixVideoAudioRef.current = mixVideoAudio;
+  const isPlayingRef = useRef(false);
+  isPlayingRef.current = isPlaying;
+  const playheadTimeRef = useRef(0);
+  playheadTimeRef.current = playheadTime;
+  const durationRef = useRef(0);
+  durationRef.current = duration;
+  const hasHostAudioRef = useRef(false);
+  hasHostAudioRef.current = hasHostAudio;
 
   const stageSize = STAGE_SIZES[aspectRatio];
   const effectiveScale = zoom === 'fit' ? fitScale : zoom * 0.45;
@@ -171,11 +199,20 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
     setIframeLoaded(false);
   }, [clip, theme]);
 
-  // Clear previous audio notice whenever primary audio source changes
+  // Clear previous audio notice and stop audio only when the actual URL changes
   useEffect(() => {
+    const prevUrl = prevAudioUrlRef.current;
+    prevAudioUrlRef.current = hostAudioUrl;
     setAudioNotice(null);
     pendingHostSeekRef.current = null;
-  }, [hostAudioTrack?.url]);
+    if (!hostAudioUrl && prevUrl && hostAudioRef.current) {
+      try {
+        hostAudioRef.current.pause();
+      } catch {
+        // ignore pause errors
+      }
+    }
+  }, [hostAudioUrl]);
 
   // Recompute fit scale when viewport resizes or aspect ratio changes
   useEffect(() => {
@@ -213,15 +250,16 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
   }, [engineApiOverride]);
 
   const seekHostAudio = useCallback(
-    (t: number) => {
+    (t: number, opts?: { onlyIfDrifted?: boolean }) => {
       const audio = hostAudioRef.current;
-      if (!audio || !hostAudioTrack) return;
-      const target = Math.max(0, hostAudioTrack.offset + Math.max(0, t));
+      if (!audio || !hostAudioUrl) return;
+      const target = Math.max(0, hostAudioOffset + Math.max(0, t));
+      const threshold = opts?.onlyIfDrifted ? 0.35 : 0.02;
       if (audio.readyState >= 1) {
         const hasDur = Number.isFinite(audio.duration) && audio.duration > 0;
         const clamped = hasDur ? Math.min(target, Math.max(0, audio.duration - 0.02)) : target;
         try {
-          if (Math.abs((audio.currentTime || 0) - clamped) > 0.02) {
+          if (Math.abs((audio.currentTime || 0) - clamped) > threshold) {
             audio.currentTime = clamped;
           }
         } catch {
@@ -232,20 +270,25 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
         pendingHostSeekRef.current = target;
       }
     },
-    [hostAudioTrack],
+    [hostAudioUrl, hostAudioOffset],
   );
 
   const playHostAudio = useCallback(
     (atTime: number) => {
       const audio = hostAudioRef.current;
-      if (!audio || !hostAudioTrack) return;
+      if (!audio || !hostAudioUrl) return;
       audio.volume = 1;
       audio.muted = isMutedRef.current;
-      const startAt = atTime >= duration - 0.01 ? 0 : atTime;
-      seekHostAudio(startAt);
-      const target = Math.max(0, hostAudioTrack.offset + startAt);
+      const curDuration = durationRef.current;
+      const startAt = atTime >= curDuration - 0.01 ? 0 : atTime;
+      const target = Math.max(0, hostAudioOffset + startAt);
       const hasDur = Number.isFinite(audio.duration) && audio.duration > 0;
       if (hasDur && target >= audio.duration - 0.03) return;
+      if (!audio.paused) {
+        seekHostAudio(startAt, { onlyIfDrifted: true });
+        return;
+      }
+      seekHostAudio(startAt);
       try {
         const playPromise = audio.play();
         if (playPromise && typeof playPromise.catch === 'function') {
@@ -263,7 +306,7 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
         setAudioNotice('تعذّر تشغيل ملف الصوت.');
       }
     },
-    [duration, hostAudioTrack, seekHostAudio],
+    [hostAudioUrl, hostAudioOffset, seekHostAudio],
   );
 
   // Push updated content to iframe engine whenever revision changes
@@ -271,17 +314,24 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
     if (!iframeLoaded || !content) return;
     const api = getVideoApi();
     if (api?.load) {
+      const seq = ++loadReqSeqRef.current;
       void Promise.resolve(api.load(content)).then(() => {
-        api.setExternalAudio?.(hasHostAudio);
+        if (loadReqSeqRef.current !== seq) return;
+        api.setExternalAudio?.(hasHostAudioRef.current);
         api.setMuted?.(isMutedRef.current);
-        return Promise.resolve(api.seek?.(playheadTime)).then(() => {
+        api.setMixVideoAudio?.(mixVideoAudioRef.current);
+        return Promise.resolve(api.seek?.(playheadTimeRef.current)).then(() => {
+          if (loadReqSeqRef.current !== seq) return;
+          if (isPlayingRef.current) {
+            api.play?.();
+          }
           setBoundsVersion((v) => v + 1);
         });
       });
     }
-  }, [iframeLoaded, revision, content, hasHostAudio, getVideoApi]);
+  }, [iframeLoaded, revision, content, getVideoApi]);
 
-  // Sync mute state & external-audio flag to iframe engine and host <audio>
+  // Sync mute state, external-audio flag, and video-audio mixing to iframe engine and host <audio>
   useEffect(() => {
     if (hostAudioRef.current) {
       hostAudioRef.current.muted = isMuted;
@@ -291,7 +341,8 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
     const api = getVideoApi();
     api?.setExternalAudio?.(hasHostAudio);
     api?.setMuted?.(isMuted);
-  }, [iframeLoaded, isMuted, hasHostAudio, engineApiOverride, getVideoApi]);
+    api?.setMixVideoAudio?.(mixVideoAudio);
+  }, [iframeLoaded, isMuted, hasHostAudio, mixVideoAudio, engineApiOverride, getVideoApi]);
 
   // Seek engine & host audio when playheadTime changes externally (while paused)
   useEffect(() => {
@@ -315,7 +366,8 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
       } else {
         api?.setExternalAudio?.(hasHostAudio);
         api?.setMuted?.(isMutedRef.current);
-        playHostAudio(playheadTime);
+        api?.setMixVideoAudio?.(mixVideoAudioRef.current);
+        playHostAudio(playheadTimeRef.current);
         api?.play?.();
       }
       let rafId = 0;
@@ -324,8 +376,8 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
         if (typeof t === 'number' && Number.isFinite(t)) {
           onTimeSync(t);
           const audio = hostAudioRef.current;
-          if (audio && hostAudioTrack) {
-            const target = Math.max(0, hostAudioTrack.offset + t);
+          if (audio && hostAudioUrl) {
+            const target = Math.max(0, hostAudioOffset + t);
             const hasDur = Number.isFinite(audio.duration) && audio.duration > 0;
             if (hasDur && target >= audio.duration - 0.03) {
               if (!audio.paused) audio.pause();
@@ -346,11 +398,13 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
     if (gestureActionRef.current === 'pause') {
       gestureActionRef.current = null;
     } else {
-      hostAudioRef.current?.pause();
+      if (hasHostAudio) {
+        hostAudioRef.current?.pause();
+      }
       api?.pause?.();
     }
     return undefined;
-  }, [iframeLoaded, engineApiOverride, isPlaying, hasHostAudio, hostAudioTrack, onTimeSync, getVideoApi, playHostAudio]);
+  }, [iframeLoaded, engineApiOverride, isPlaying, hasHostAudio, hostAudioUrl, hostAudioOffset, onTimeSync, getVideoApi, playHostAudio]);
 
   const handleTogglePlay = useCallback(() => {
     const api = getVideoApi();
@@ -358,16 +412,19 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
       gestureActionRef.current = 'play';
       setAudioNotice(null);
       api?.setExternalAudio?.(hasHostAudio);
-      api?.setMuted?.(isMuted);
-      playHostAudio(playheadTime);
+      api?.setMuted?.(isMutedRef.current);
+      api?.setMixVideoAudio?.(mixVideoAudioRef.current);
+      playHostAudio(playheadTimeRef.current);
       api?.play?.();
     } else {
       gestureActionRef.current = 'pause';
-      hostAudioRef.current?.pause();
+      if (hasHostAudio) {
+        hostAudioRef.current?.pause();
+      }
       api?.pause?.();
     }
     onTogglePlay();
-  }, [getVideoApi, isPlaying, isMuted, hasHostAudio, playHostAudio, playheadTime, onTogglePlay]);
+  }, [getVideoApi, isPlaying, hasHostAudio, playHostAudio, onTogglePlay]);
 
   const handleToggleMute = useCallback(() => {
     setIsMuted((prev) => {
@@ -378,12 +435,22 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
       }
       const api = getVideoApi();
       api?.setMuted?.(next);
-      if (!next && isPlaying && hostAudioTrack && hostAudioRef.current?.paused) {
-        playHostAudio(playheadTime);
+      if (!next && isPlayingRef.current && hasHostAudioRef.current && hostAudioRef.current?.paused) {
+        playHostAudio(playheadTimeRef.current);
       }
       return next;
     });
-  }, [getVideoApi, isPlaying, hostAudioTrack, playHostAudio, playheadTime]);
+  }, [getVideoApi, playHostAudio]);
+
+  const handleToggleMixVideoAudio = useCallback(() => {
+    setMixVideoAudio((prev) => {
+      const next = !prev;
+      mixVideoAudioRef.current = next;
+      const api = getVideoApi();
+      api?.setMixVideoAudio?.(next);
+      return next;
+    });
+  }, [getVideoApi]);
 
   const handleSeek = useCallback(
     (nextTime: number) => {
@@ -446,38 +513,38 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
         </div>
       </div>
 
-      {hostAudioTrack && (
-        <audio
-          ref={hostAudioRef}
-          src={hostAudioTrack.url}
-          preload="auto"
-          aria-hidden="true"
-          data-testid="stage-host-audio"
-          onLoadedMetadata={() => {
-            const audio = hostAudioRef.current;
-            if (!audio || pendingHostSeekRef.current === null) return;
-            const hasDur = Number.isFinite(audio.duration) && audio.duration > 0;
-            const clamped = hasDur
-              ? Math.min(pendingHostSeekRef.current, Math.max(0, audio.duration - 0.02))
-              : pendingHostSeekRef.current;
-            try {
-              audio.currentTime = clamped;
-            } catch {
-              // ignore seek errors before full buffer
-            }
-            pendingHostSeekRef.current = null;
-          }}
-          onCanPlay={() => {
-            setAudioNotice(null);
-            if (isPlaying && hostAudioRef.current?.paused) {
-              playHostAudio(playheadTime);
-            }
-          }}
-          onError={() => {
+      <audio
+        ref={hostAudioRef}
+        src={hostAudioUrl || undefined}
+        preload="auto"
+        aria-hidden="true"
+        data-testid="stage-host-audio"
+        onLoadedMetadata={() => {
+          const audio = hostAudioRef.current;
+          if (!audio || pendingHostSeekRef.current === null) return;
+          const hasDur = Number.isFinite(audio.duration) && audio.duration > 0;
+          const clamped = hasDur
+            ? Math.min(pendingHostSeekRef.current, Math.max(0, audio.duration - 0.02))
+            : pendingHostSeekRef.current;
+          try {
+            audio.currentTime = clamped;
+          } catch {
+            // ignore seek errors before full buffer
+          }
+          pendingHostSeekRef.current = null;
+        }}
+        onCanPlay={() => {
+          setAudioNotice(null);
+          if (isPlayingRef.current && hostAudioUrl && hostAudioRef.current?.paused) {
+            playHostAudio(playheadTimeRef.current);
+          }
+        }}
+        onError={() => {
+          if (hostAudioUrl) {
             setAudioNotice('تعذّر تحميل ملف الصوت — تحقق من وجود الملف في مجلد media.');
-          }}
-        />
-      )}
+          }
+        }}
+      />
 
       {audioNotice && (
         <div
@@ -518,6 +585,44 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
           >
             {isMuted ? '🔇' : '🔊'}
           </button>
+          {hasHostAudio && hasVideoFootage && (
+            <button
+              type="button"
+              className={`ed-btn ed-btn-subtle${mixVideoAudio ? ' is-active' : ''}`}
+              aria-pressed={mixVideoAudio}
+              aria-label="صوت الفيديو"
+              title="دمج صوت مقاطع الفيديو مع الصوت الرئيسي"
+              onClick={handleToggleMixVideoAudio}
+            >
+              🎬 صوت الفيديو
+            </button>
+          )}
+          <span
+            className="ed-unit"
+            data-testid="stage-audio-status"
+            title={
+              isMuted
+                ? 'الصوت مكتوم'
+                : hasHostAudio
+                  ? `مسار الصوت: ${hostAudioLabel}`
+                  : hasVideoFootage
+                    ? 'صوت مقاطع الفيديو مفعّل'
+                    : 'لا يوجد مسار صوتي في هذا المقطع'
+            }
+            style={{
+              maxWidth: '150px',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {isMuted
+              ? 'مكتوم'
+              : hasHostAudio
+                ? `🎵 ${hostAudioLabel}${mixVideoAudio && hasVideoFootage ? ' + فيديو' : ''}`
+                : hasVideoFootage
+                  ? '🎵 صوت الفيديو'
+                  : 'بدون مسار صوتي'}
+          </span>
           <button
             type="button"
             className="ed-btn ed-btn-subtle"

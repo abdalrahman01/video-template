@@ -11,21 +11,33 @@ export {
 
 export {
   CLIPBOARD_FORMAT,
+  FOOTAGE_CLIPBOARD_FORMAT,
+  createDeleteFootageCommand,
   createDeleteItemsCommand,
   createDuplicateItemsCommand,
   createMoveItemsToSceneCommand,
+  createPasteFootageCommand,
+  createPasteFootageCommandWithSelection,
   createPasteItemsCommand,
   createPatchCommand,
   createSplitSceneCommand,
   createUniqueSceneId,
+  dedupeValidFootageRefs,
   dedupeValidItemRefs,
   findSceneIndexAtTime,
   getSceneBounds,
   parseClipboardPayload,
+  parseFootageClipboardPayload,
+  serializeFootageForClipboard,
   serializeItemsForClipboard,
   type ClipboardPayload,
   type EditorCommand,
+  type FootageClipboardEntry,
+  type FootageClipboardPayload,
+  type FootageSelectionRef,
   type ItemRef,
+  type ItemSelectionRef,
+  type PasteFootageResult,
 } from './commands.js';
 
 export {

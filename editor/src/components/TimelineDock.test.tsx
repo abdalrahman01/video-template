@@ -4,6 +4,7 @@ import { cleanup, createEvent, fireEvent, render, screen } from '@testing-librar
 import type { VideoContent } from '@video-editor/schema';
 import type { JsonPatchOp } from '../api/syncClient.js';
 import { EditorApp } from '../App.js';
+import { createEditorStore, useEditorStore } from '../store/index.js';
 import { TimelineDock, type WordTiming } from './TimelineDock.js';
 import {
   collectFootageSegments,
@@ -610,5 +611,152 @@ describe('Phase 2 Step 5 — Multi-track Timeline (TimelineDock)', () => {
     expect(cut1.getAttribute('data-lane')).toBe('1');
     expect(parseFloat(cut0.style.width)).toBeGreaterThanOrEqual(50);
     expect(parseFloat(cut1.style.width)).toBeGreaterThanOrEqual(50);
+  });
+
+  it('FB-006: Shift+Click multi-selects items and footage cuts, highlights all selected, and shows selection count badge', () => {
+    const content = makeMultiTrackContent();
+    const store = createEditorStore({ content });
+
+    const StatefulTimeline: React.FC = () => {
+      const doc = useEditorStore(store, (s) => s.content);
+      const selection = useEditorStore(store, (s) => s.selection);
+      const selectedItems = useEditorStore(store, (s) => s.selectedItems);
+      const selectedFootage = useEditorStore(store, (s) => s.selectedFootage);
+      const hasClipboard = useEditorStore(store, (s) => s.clipboard !== null);
+
+      return (
+        <TimelineDock
+          content={doc}
+          playheadTime={12}
+          selection={selection}
+          selectedItems={selectedItems}
+          selectedFootage={selectedFootage}
+          hasClipboard={hasClipboard}
+          words={SAMPLE_WORDS}
+          onSelect={(target, opts) => store.setSelection(target, opts)}
+          onSelectFootage={(ref, opts) => store.setFootageSelection(ref, opts)}
+          onCopy={() => {
+            store.copySelected();
+          }}
+          onCut={() => {
+            store.cutSelected();
+          }}
+          onPaste={() => {
+            store.pasteAt(12);
+          }}
+          onDelete={() => {
+            store.deleteSelected();
+          }}
+          onSeek={vi.fn()}
+        />
+      );
+    };
+
+    render(<StatefulTimeline />);
+
+    // 1. Click first item, then Shift+Click second item
+    const item0 = screen.getByTestId('timeline-item-it_hook');
+    const item1 = screen.getByTestId('timeline-item-it_overlap_1');
+
+    fireEvent.click(item0.querySelector('.ed-item-chip')!);
+    expect(item0.classList.contains('is-selected')).toBe(true);
+    expect(item1.classList.contains('is-selected')).toBe(false);
+    expect(screen.queryByTestId('timeline-selection-badge')).toBeNull();
+
+    fireEvent.pointerDown(item1.querySelector('.ed-item-chip')!, { shiftKey: true });
+    fireEvent.click(item1.querySelector('.ed-item-chip')!, { shiftKey: true });
+    expect(item0.classList.contains('is-selected')).toBe(true);
+    expect(item1.classList.contains('is-selected')).toBe(true);
+    expect(screen.getByTestId('timeline-selection-badge').textContent).toBe('محدد: 2');
+
+    // 2. Click first footage cut, then Shift+Click second footage cut
+    const cut0 = screen.getByTestId('timeline-footage-0-0');
+    const cut1 = screen.getByTestId('timeline-footage-0-1');
+
+    fireEvent.click(cut0);
+    expect(cut0.classList.contains('is-selected')).toBe(true);
+    expect(cut1.classList.contains('is-selected')).toBe(false);
+    expect(item0.classList.contains('is-selected')).toBe(false);
+    expect(screen.queryByTestId('timeline-selection-badge')).toBeNull();
+
+    fireEvent.pointerDown(cut1, { shiftKey: true });
+    fireEvent.click(cut1, { shiftKey: true });
+    expect(cut0.classList.contains('is-selected')).toBe(true);
+    expect(cut1.classList.contains('is-selected')).toBe(true);
+    expect(screen.getByTestId('timeline-selection-badge').textContent).toBe('محدد: 2');
+  });
+
+  it('FB-006: timeline clipboard buttons (قص، نسخ، لصق، حذف) toggle disabled state and invoke callbacks', () => {
+    const content = makeMultiTrackContent();
+    const onCut = vi.fn();
+    const onCopy = vi.fn();
+    const onPaste = vi.fn();
+    const onDelete = vi.fn();
+
+    const { rerender } = render(
+      <TimelineDock
+        content={content}
+        playheadTime={0}
+        selection={{ kind: 'none' }}
+        selectedItems={[]}
+        selectedFootage={[]}
+        hasClipboard={false}
+        onSelect={vi.fn()}
+        onSelectFootage={vi.fn()}
+        onCut={onCut}
+        onCopy={onCopy}
+        onPaste={onPaste}
+        onDelete={onDelete}
+        onSeek={vi.fn()}
+      />,
+    );
+
+    const cutBtn = screen.getByTestId('timeline-btn-cut') as HTMLButtonElement;
+    const copyBtn = screen.getByTestId('timeline-btn-copy') as HTMLButtonElement;
+    const pasteBtn = screen.getByTestId('timeline-btn-paste') as HTMLButtonElement;
+    const deleteBtn = screen.getByTestId('timeline-btn-delete') as HTMLButtonElement;
+
+    expect(cutBtn.disabled).toBe(true);
+    expect(copyBtn.disabled).toBe(true);
+    expect(pasteBtn.disabled).toBe(true);
+    expect(deleteBtn.disabled).toBe(true);
+
+    // Rerender with multi-selected footage and clipboard ready
+    rerender(
+      <TimelineDock
+        content={content}
+        playheadTime={12}
+        selection={{ kind: 'scene', sceneIdx: 0 }}
+        selectedItems={[]}
+        selectedFootage={[
+          { sceneIdx: 0, cutIdx: 0 },
+          { sceneIdx: 0, cutIdx: 1 },
+        ]}
+        hasClipboard={true}
+        onSelect={vi.fn()}
+        onSelectFootage={vi.fn()}
+        onCut={onCut}
+        onCopy={onCopy}
+        onPaste={onPaste}
+        onDelete={onDelete}
+        onSeek={vi.fn()}
+      />,
+    );
+
+    expect(cutBtn.disabled).toBe(false);
+    expect(copyBtn.disabled).toBe(false);
+    expect(pasteBtn.disabled).toBe(false);
+    expect(deleteBtn.disabled).toBe(false);
+    expect(screen.getByTestId('timeline-selection-badge').textContent).toBe('محدد: 2');
+
+    fireEvent.click(cutBtn);
+    fireEvent.click(copyBtn);
+    fireEvent.click(pasteBtn);
+    fireEvent.click(deleteBtn);
+
+    expect(onCut).toHaveBeenCalledTimes(1);
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(onPaste).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledTimes(1);
   });
 });

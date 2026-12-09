@@ -34,6 +34,7 @@ import {
   handleEditorKeyDown,
   useEditorStore,
   type CommandExecutionResult,
+  type FootageSelectionRef,
 } from './store/index.js';
 import { THEME_PALETTES } from './theme/palettes.js';
 import { createDefaultItem, createUniqueItemId } from './utils/itemFactory.js';
@@ -85,6 +86,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   const revision = useEditorStore(store, (s) => s.revision);
   const selection = useEditorStore(store, (s) => s.selection);
   const selectedItems = useEditorStore(store, (s) => s.selectedItems);
+  const selectedFootage = useEditorStore(store, (s) => s.selectedFootage);
   const undoCount = useEditorStore(store, (s) => s.undoStack.length);
   const redoCount = useEditorStore(store, (s) => s.redoStack.length);
   const hasClipboard = useEditorStore(store, (s) => s.clipboard !== null);
@@ -250,6 +252,13 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   const handleSelect = useCallback(
     (target: SelectionTarget, opts?: { additive?: boolean }) => {
       store.setSelection(target, opts);
+    },
+    [store],
+  );
+
+  const handleSelectFootage = useCallback(
+    (ref: FootageSelectionRef, opts?: { additive?: boolean }) => {
+      store.setFootageSelection(ref, opts);
     },
     [store],
   );
@@ -489,6 +498,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   }, [content, selectedItems]);
 
   const hasSelectedItem = selectedItems.length > 0 || selection.kind === 'item';
+  const hasAnySelection = hasSelectedItem || selectedFootage.length > 0;
   const aspectRatio: AspectRatio = content?.meta.aspectRatio ?? '9:16';
   const duration = content?.meta.duration ?? 20;
   const activeSceneTransition = content?.scenes[activeSceneIdx]?.transitionIn;
@@ -563,12 +573,22 @@ export const EditorApp: React.FC<EditorAppProps> = ({
           <button
             type="button"
             className="ed-btn ed-btn-subtle"
-            disabled={!hasSelectedItem}
+            disabled={!hasAnySelection}
             title="نسخ (⌘C)"
             aria-label="نسخ"
             onClick={handleCopy}
           >
             نسخ
+          </button>
+          <button
+            type="button"
+            className="ed-btn ed-btn-subtle"
+            disabled={!hasAnySelection}
+            title="قص (⌘X)"
+            aria-label="قص"
+            onClick={handleCut}
+          >
+            قص
           </button>
           <button
             type="button"
@@ -762,10 +782,18 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         content={content}
         playheadTime={playheadTime}
         selection={selection}
+        selectedItems={selectedItems}
+        selectedFootage={selectedFootage}
+        hasClipboard={hasClipboard}
         words={words}
         waveformPeaks={effectiveWaveformPeaks}
         selectedWord={activeSelectedWord}
         onSelect={handleSelect}
+        onSelectFootage={handleSelectFootage}
+        onCopy={handleCopy}
+        onCut={handleCut}
+        onPaste={handlePaste}
+        onDelete={handleDeleteSelected}
         onSeek={(t) => {
           setIsPlaying(false);
           setPlayheadTime(t);

@@ -5,6 +5,7 @@ import {
   type VideoContent,
 } from '@video-editor/schema';
 import type { JsonPatchOp } from '../api/syncClient.js';
+import type { FootageSelectionRef, ItemSelectionRef } from '../store/index.js';
 import { TRANSITION_LABELS_AR } from '../theme/palettes.js';
 import { formatTimecode } from '../utils/itemFactory.js';
 import type { ActiveWordAnchor } from './FieldEditor.js';
@@ -45,11 +46,19 @@ export interface TimelineDockProps {
   content: VideoContent | null;
   playheadTime: number;
   selection: SelectionTarget;
+  selectedItems?: readonly ItemSelectionRef[];
+  selectedFootage?: readonly FootageSelectionRef[];
+  hasClipboard?: boolean;
   words?: readonly WordTiming[];
   waveformPeaks?: readonly number[];
   selectedWord?: ActiveWordAnchor | null;
   initialPxPerSecond?: number;
-  onSelect: (target: SelectionTarget) => void;
+  onSelect: (target: SelectionTarget, opts?: { additive?: boolean }) => void;
+  onSelectFootage?: (ref: FootageSelectionRef, opts?: { additive?: boolean }) => void;
+  onCopy?: () => void;
+  onCut?: () => void;
+  onPaste?: () => void;
+  onDelete?: () => void;
   onSeek: (time: number) => void;
   onPatch?: (ops: JsonPatchOp[]) => void;
   onSelectWord?: (word: ActiveWordAnchor) => void;
@@ -85,11 +94,19 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   content,
   playheadTime,
   selection,
+  selectedItems,
+  selectedFootage,
+  hasClipboard = false,
   words = [],
   waveformPeaks,
   selectedWord = null,
   initialPxPerSecond = DEFAULT_PX_PER_SECOND,
   onSelect,
+  onSelectFootage,
+  onCopy,
+  onCut,
+  onPaste,
+  onDelete,
   onSeek,
   onPatch,
   onSelectWord,
@@ -128,6 +145,35 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     () => (content ? collectSnapPoints(content, words) : []),
     [content, words],
   );
+
+  const selectedItemKeys = useMemo(() => {
+    const set = new Set<string>();
+    if (selectedItems && selectedItems.length > 0) {
+      for (const ref of selectedItems) {
+        set.add(`${ref.sceneIdx}:${ref.itemIdx}`);
+      }
+    } else if (selection.kind === 'item') {
+      set.add(`${selection.sceneIdx}:${selection.itemIdx}`);
+    }
+    return set;
+  }, [selectedItems, selection]);
+
+  const selectedFootageKeys = useMemo(() => {
+    const set = new Set<string>();
+    if (selectedFootage !== undefined) {
+      for (const ref of selectedFootage) {
+        set.add(`${ref.sceneIdx}:${ref.cutIdx}`);
+      }
+    } else if (selectedFootageKey !== null) {
+      set.add(selectedFootageKey);
+    }
+    return set;
+  }, [selectedFootage, selectedFootageKey]);
+
+  const selectedCount =
+    selectedFootageKeys.size > 0 ? selectedFootageKeys.size : selectedItemKeys.size;
+  const hasSelection = selectedCount > 0;
+  const showClipboardControls = Boolean(onCut || onCopy || onPaste || onDelete);
 
   const rulerTicks = useMemo(() => {
     const step = computeRulerStep(pxPerSecond);
@@ -183,6 +229,9 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     mode: 'move' | 'resize-start' | 'resize-end',
   ) => {
     e.stopPropagation();
+    if (mode === 'move' && e.shiftKey) {
+      return;
+    }
     setSelectedFootageKey(null);
     onSelect({ kind: 'item', sceneIdx: item.sceneIdx, itemIdx: item.itemIdx });
 
@@ -270,9 +319,16 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
 
   const startFootageDrag = (e: React.PointerEvent, seg: PackedFootageSegment) => {
     e.stopPropagation();
+    if (e.shiftKey) {
+      return;
+    }
     const key = `${seg.sceneIdx}:${seg.cutIdx}`;
-    setSelectedFootageKey(key);
-    onSelect({ kind: 'scene', sceneIdx: seg.sceneIdx });
+    if (onSelectFootage) {
+      onSelectFootage({ sceneIdx: seg.sceneIdx, cutIdx: seg.cutIdx }, { additive: false });
+    } else {
+      setSelectedFootageKey(key);
+      onSelect({ kind: 'scene', sceneIdx: seg.sceneIdx });
+    }
 
     const scene = content?.scenes[seg.sceneIdx];
     if (!scene || !scene.footage) return;
@@ -317,7 +373,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
         });
         const newIdx = indexed.findIndex((entry) => entry.origIdx === seg.cutIdx);
         if (newIdx >= 0) {
-          setSelectedFootageKey(`${seg.sceneIdx}:${newIdx}`);
+          if (onSelectFootage) {
+            onSelectFootage({ sceneIdx: seg.sceneIdx, cutIdx: newIdx }, { additive: false });
+          } else {
+            setSelectedFootageKey(`${seg.sceneIdx}:${newIdx}`);
+          }
         }
         onPatch([
           {
@@ -439,6 +499,61 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
         </div>
 
         <div className="ed-timeline-controls">
+          {selectedCount > 1 && (
+            <span className="ed-selection-badge" data-testid="timeline-selection-badge">
+              محدد: {selectedCount}
+            </span>
+          )}
+
+          {showClipboardControls && (
+            <div className="ed-clipboard-group" role="group" aria-label="أدوات الحافظة على الخط الزمني">
+              <button
+                type="button"
+                className="ed-btn ed-btn-subtle"
+                data-testid="timeline-btn-cut"
+                aria-label="قص المحدد على الخط الزمني"
+                title="قص المحدد (Ctrl+X)"
+                disabled={!hasSelection || !onCut}
+                onClick={onCut}
+              >
+                قص
+              </button>
+              <button
+                type="button"
+                className="ed-btn ed-btn-subtle"
+                data-testid="timeline-btn-copy"
+                aria-label="نسخ المحدد على الخط الزمني"
+                title="نسخ المحدد (Ctrl+C)"
+                disabled={!hasSelection || !onCopy}
+                onClick={onCopy}
+              >
+                نسخ
+              </button>
+              <button
+                type="button"
+                className="ed-btn ed-btn-subtle"
+                data-testid="timeline-btn-paste"
+                aria-label="لصق على الخط الزمني"
+                title="لصق عند مؤشر التشغيل (Ctrl+V)"
+                disabled={!hasClipboard || !onPaste}
+                onClick={onPaste}
+              >
+                لصق
+              </button>
+              <button
+                type="button"
+                className="ed-btn ed-btn-subtle is-danger"
+                data-testid="timeline-btn-delete"
+                aria-label="حذف المحدد على الخط الزمني"
+                title="حذف المحدد (Delete)"
+                disabled={!hasSelection || !onDelete}
+                onClick={onDelete}
+              >
+                حذف
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             className={`ed-btn ed-btn-subtle ${snapEnabled ? 'is-active' : ''}`}
@@ -619,7 +734,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                 const leftPx = timeToPx(displayStart, pxPerSecond);
                 const widthPx = Math.max(24, timeToPx(Math.max(0.1, seg.end - seg.start), pxPerSecond));
                 const topPx = FOOTAGE_LANE_PAD + seg.lane * (FOOTAGE_LANE_HEIGHT + FOOTAGE_LANE_GAP);
-                const isSelected = selectedFootageKey === key;
+                const isSelected = selectedFootageKeys.has(key);
 
                 return (
                   <button
@@ -637,12 +752,19 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                     data-testid={`timeline-footage-${seg.sceneIdx}-${seg.cutIdx}`}
                     data-lane={seg.lane}
                     aria-pressed={isSelected}
-                    title={`لقطة: ${seg.label} (${seg.src}) @ ${formatTimecode(displayStart)}${seg.offset ? ` · إزاحة ${seg.offset}ث` : ''} — اسحب لتحريك البداية`}
+                    title={`لقطة: ${seg.label} (${seg.src}) @ ${formatTimecode(displayStart)}${seg.offset ? ` · إزاحة ${seg.offset}ث` : ''} — اسحب لتحريك البداية أو Shift+نقر للتحديد المتعدد`}
                     onPointerDown={(e) => startFootageDrag(e, seg)}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setSelectedFootageKey(key);
-                      onSelect({ kind: 'scene', sceneIdx: seg.sceneIdx });
+                      if (onSelectFootage) {
+                        onSelectFootage(
+                          { sceneIdx: seg.sceneIdx, cutIdx: seg.cutIdx },
+                          { additive: e.shiftKey },
+                        );
+                      } else {
+                        setSelectedFootageKey(key);
+                        onSelect({ kind: 'scene', sceneIdx: seg.sceneIdx });
+                      }
                     }}
                   >
                     <span className="ed-footage-thumb" aria-hidden="true">
@@ -687,10 +809,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   timeToPx(Math.max(MIN_ITEM_DURATION, displayEnd - displayStart), pxPerSecond),
                 );
                 const topPx = ITEM_LANE_PAD + item.lane * (ITEM_LANE_HEIGHT + ITEM_LANE_GAP);
-                const isSelected =
-                  selection.kind === 'item' &&
-                  selection.sceneIdx === item.sceneIdx &&
-                  selection.itemIdx === item.itemIdx;
+                const isSelected = selectedItemKeys.has(`${item.sceneIdx}:${item.itemIdx}`);
 
                 return (
                   <div
@@ -706,12 +825,27 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                     }}
                     data-testid={`timeline-item-${item.id}`}
                     data-lane={item.lane}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedFootageKey(null);
+                      const target: SelectionTarget = {
+                        kind: 'item',
+                        sceneIdx: item.sceneIdx,
+                        itemIdx: item.itemIdx,
+                      };
+                      if (e.shiftKey) {
+                        onSelect(target, { additive: true });
+                      } else {
+                        onSelect(target);
+                      }
+                    }}
                   >
                     <button
                       type="button"
                       className="ed-item-handle is-start"
                       aria-label={`تغيير بداية ${item.labelAr}`}
                       title="اسحب لتغيير وقت البداية (at)"
+                      onClick={(e) => e.stopPropagation()}
                       onPointerDown={(e) => startItemDrag(e, item, 'resize-start')}
                     />
                     <button
@@ -719,8 +853,19 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                       className="ed-item-chip"
                       title={`${item.labelAr} (${displayStart.toFixed(2)}ث – ${displayEnd.toFixed(2)}ث)`}
                       onPointerDown={(e) => startItemDrag(e, item, 'move')}
-                      onClick={() => {
-                        onSelect({ kind: 'item', sceneIdx: item.sceneIdx, itemIdx: item.itemIdx });
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedFootageKey(null);
+                        const target: SelectionTarget = {
+                          kind: 'item',
+                          sceneIdx: item.sceneIdx,
+                          itemIdx: item.itemIdx,
+                        };
+                        if (e.shiftKey) {
+                          onSelect(target, { additive: true });
+                        } else {
+                          onSelect(target);
+                        }
                       }}
                     >
                       {item.labelAr}
@@ -730,6 +875,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                       className="ed-item-handle is-end"
                       aria-label={`تغيير نهاية ${item.labelAr}`}
                       title="اسحب لتغيير وقت النهاية (out)"
+                      onClick={(e) => e.stopPropagation()}
                       onPointerDown={(e) => startItemDrag(e, item, 'resize-end')}
                     />
                   </div>

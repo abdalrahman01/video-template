@@ -321,6 +321,14 @@ body.embed-mode #ui { display: none !important; }
             reqId,
             enabled: window.__video && typeof window.__video.isExternalAudio === 'function' ? window.__video.isExternalAudio() : !!msg.enabled
           });
+        } else if (msg.type === 'setMixVideoAudio') {
+          if (window.__video && typeof window.__video.setMixVideoAudio === 'function') {
+            window.__video.setMixVideoAudio(!!msg.enabled);
+          }
+          notifyParent('mixVideoAudio', {
+            reqId,
+            enabled: window.__video && typeof window.__video.isMixVideoAudio === 'function' ? window.__video.isMixVideoAudio() : !!msg.enabled
+          });
         } else if (msg.type === 'boundsOf') {
           notifyParent('bounds', { reqId, bounds: Engine.boundsOf(msg.itemId) });
         } else if (msg.type === 'itemsAt') {
@@ -501,6 +509,18 @@ iframe#engineFrame {
   color: var(--c-accent);
   font-weight: 600;
 }
+.audio-status {
+  font-size: 12px;
+  color: var(--c-textSoft);
+  white-space: nowrap;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.active {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
 .scene-strip {
   display: flex;
   gap: 4px;
@@ -580,6 +600,8 @@ iframe#engineFrame {
       <div class="transport">
         <button id="playBtn" type="button">▶ تشغيل</button>
         <button id="muteBtn" type="button" aria-label="كتم الصوت" aria-pressed="false" title="كتم الصوت">🔊</button>
+        <button id="videoAudioBtn" type="button" style="display:none" aria-label="صوت الفيديو" aria-pressed="false" title="دمج صوت مقاطع الفيديو مع الصوت الرئيسي">🎬 صوت الفيديو</button>
+        <span id="audioStatus" class="audio-status"></span>
         <input id="scrub" type="range" min="0" max="10" step="0.01" value="0">
         <span id="clock" class="clock">0.00s / 0.00s</span>
       </div>
@@ -597,6 +619,9 @@ iframe#engineFrame {
       t: 0,
       playing: false,
       muted: false,
+      mixVideoAudio: false,
+      hasVideoFootage: false,
+      loadedAudioUrl: '',
       ws: null,
       content: null,
       audioTrack: null,
@@ -615,6 +640,8 @@ iframe#engineFrame {
     const hostAudio = document.getElementById('hostAudio');
     const playBtn = document.getElementById('playBtn');
     const muteBtn = document.getElementById('muteBtn');
+    const videoAudioBtn = document.getElementById('videoAudioBtn');
+    const audioStatus = document.getElementById('audioStatus');
     const scrub = document.getElementById('scrub');
     const clock = document.getElementById('clock');
     const sceneStrip = document.getElementById('sceneStrip');
@@ -646,7 +673,8 @@ iframe#engineFrame {
         return {
           id,
           url: toAssetUrl(src),
-          offset: Number.isFinite(Number(entry.audioOffset)) ? Math.max(0, Number(entry.audioOffset)) : 0
+          offset: Number.isFinite(Number(entry.audioOffset)) ? Math.max(0, Number(entry.audioOffset)) : 0,
+          label: (typeof entry.label === 'string' && entry.label) || id
         };
       }
       const meta = content.meta || {};
@@ -661,12 +689,46 @@ iframe#engineFrame {
             return {
               id: raw,
               url: toAssetUrl(src),
-              offset: Number.isFinite(Number(metaOffset)) ? Math.max(0, Number(metaOffset)) : 0
+              offset: Number.isFinite(Number(metaOffset)) ? Math.max(0, Number(metaOffset)) : 0,
+              label: (mediaEntry && typeof mediaEntry === 'object' && mediaEntry.label) || raw
             };
           }
         }
       }
       return null;
+    }
+
+    function hasVideoFootageInContent(content) {
+      const scenes = (content && Array.isArray(content.scenes)) ? content.scenes : [];
+      return scenes.some((sc) => {
+        if (!sc || !sc.footage) return false;
+        return Array.isArray(sc.footage) ? sc.footage.length > 0 : true;
+      });
+    }
+
+    function updateAudioStatusUi() {
+      if (videoAudioBtn) {
+        const showMix = Boolean(state.audioTrack && state.hasVideoFootage);
+        videoAudioBtn.style.display = showMix ? '' : 'none';
+        videoAudioBtn.setAttribute('aria-pressed', String(state.mixVideoAudio));
+        videoAudioBtn.classList.toggle('active', !!state.mixVideoAudio);
+      }
+      if (audioStatus) {
+        if (state.muted) {
+          audioStatus.textContent = 'مكتوم';
+          audioStatus.title = 'الصوت مكتوم';
+        } else if (state.audioTrack) {
+          const suffix = state.mixVideoAudio && state.hasVideoFootage ? ' + فيديو' : '';
+          audioStatus.textContent = '🎵 ' + state.audioTrack.label + suffix;
+          audioStatus.title = 'مسار الصوت: ' + state.audioTrack.label;
+        } else if (state.hasVideoFootage) {
+          audioStatus.textContent = '🎵 صوت الفيديو';
+          audioStatus.title = 'صوت مقاطع الفيديو مفعّل';
+        } else {
+          audioStatus.textContent = 'بدون مسار صوتي';
+          audioStatus.title = 'لا يوجد مسار صوتي في هذا المقطع';
+        }
+      }
     }
 
     function showAudioNotice(message) {
@@ -689,14 +751,26 @@ iframe#engineFrame {
       }
     }
 
-    function seekHostAudio(t) {
+    function setMixVideoAudioMode(enabled) {
+      state.mixVideoAudio = !!enabled;
+      const api = getFrameApi();
+      if (api && typeof api.setMixVideoAudio === 'function') {
+        api.setMixVideoAudio(state.mixVideoAudio);
+      } else {
+        sendToFrame({ type: 'setMixVideoAudio', enabled: state.mixVideoAudio });
+      }
+      updateAudioStatusUi();
+    }
+
+    function seekHostAudio(t, onlyIfDrifted) {
       if (!hostAudio || !state.audioTrack) return;
       const target = Math.max(0, (state.audioTrack.offset || 0) + Math.max(0, Number(t) || 0));
+      const threshold = onlyIfDrifted ? 0.35 : 0.02;
       if (hostAudio.readyState >= 1) {
         const hasDur = Number.isFinite(hostAudio.duration) && hostAudio.duration > 0;
         const clamped = hasDur ? Math.min(target, Math.max(0, hostAudio.duration - 0.02)) : target;
         try {
-          if (Math.abs((hostAudio.currentTime || 0) - clamped) > 0.02) {
+          if (Math.abs((hostAudio.currentTime || 0) - clamped) > threshold) {
             hostAudio.currentTime = clamped;
           }
         } catch {}
@@ -711,10 +785,14 @@ iframe#engineFrame {
       hostAudio.volume = 1;
       hostAudio.muted = !!state.muted;
       const startAt = state.t >= state.duration - 0.01 ? 0 : state.t;
-      seekHostAudio(startAt);
       const target = Math.max(0, (state.audioTrack.offset || 0) + startAt);
       const hasDur = Number.isFinite(hostAudio.duration) && hostAudio.duration > 0;
       if (hasDur && target >= hostAudio.duration - 0.03) return;
+      if (!hostAudio.paused) {
+        seekHostAudio(startAt, true);
+        return;
+      }
+      seekHostAudio(startAt, false);
       try {
         const p = hostAudio.play();
         if (p && typeof p.catch === 'function') {
@@ -734,21 +812,29 @@ iframe#engineFrame {
 
     function syncHostAudioSource(content) {
       const nextTrack = resolvePrimaryAudioTrack(content);
-      const prevUrl = state.audioTrack ? state.audioTrack.url : '';
       state.audioTrack = nextTrack;
+      state.hasVideoFootage = hasVideoFootageInContent(content);
       setExternalAudioMode(!!nextTrack);
+      updateAudioStatusUi();
       if (!hostAudio) return;
       if (!nextTrack) {
-        try { hostAudio.pause(); hostAudio.removeAttribute('src'); hostAudio.load(); } catch {}
+        if (state.loadedAudioUrl) {
+          state.loadedAudioUrl = '';
+          try { hostAudio.pause(); hostAudio.removeAttribute('src'); hostAudio.load(); } catch {}
+        }
         showAudioNotice('');
         return;
       }
       hostAudio.volume = 1;
       hostAudio.muted = !!state.muted;
-      if (prevUrl !== nextTrack.url) {
+      if (state.loadedAudioUrl !== nextTrack.url) {
+        state.loadedAudioUrl = nextTrack.url;
         showAudioNotice('');
         hostAudio.src = nextTrack.url;
-        seekHostAudio(state.t);
+        seekHostAudio(state.t, false);
+        if (state.playing) {
+          playHostAudio();
+        }
       }
     }
 
@@ -814,6 +900,7 @@ iframe#engineFrame {
       if (!state.muted && state.playing && state.audioTrack && hostAudio && hostAudio.paused) {
         playHostAudio();
       }
+      updateAudioStatusUi();
     }
 
     function setPlaying(nextPlaying) {
@@ -823,6 +910,7 @@ iframe#engineFrame {
       if (state.playing) {
         showAudioNotice('');
         setExternalAudioMode(!!state.audioTrack);
+        setMixVideoAudioMode(state.mixVideoAudio);
         playHostAudio();
         if (api && typeof api.setMuted === 'function') api.setMuted(state.muted);
         if (api && typeof api.play === 'function') {
@@ -844,7 +932,7 @@ iframe#engineFrame {
 
     function seekTo(t) {
       updateClock(t);
-      seekHostAudio(t);
+      seekHostAudio(t, false);
       const api = getFrameApi();
       if (api && typeof api.seek === 'function') {
         api.seek(t);
@@ -997,9 +1085,18 @@ iframe#engineFrame {
       if (!msg || msg.source !== 'video-engine-embed') return;
       if (msg.type === 'ready' || msg.type === 'loaded' || msg.type === 'patched' || msg.type === 'tick') {
         updateClock(msg.time || 0, msg.duration);
-        if (msg.type === 'ready' || msg.type === 'loaded') {
+        if (msg.type === 'ready' || msg.type === 'loaded' || msg.type === 'patched') {
           setExternalAudioMode(!!state.audioTrack);
+          setMixVideoAudioMode(state.mixVideoAudio);
           applyMute(state.muted);
+          if (state.playing && (msg.type === 'loaded' || msg.type === 'patched')) {
+            const api = getFrameApi();
+            if (api && typeof api.play === 'function') {
+              api.play();
+            } else {
+              sendToFrame({ type: 'play' });
+            }
+          }
         }
         if (msg.type === 'tick' && state.playing && state.audioTrack && hostAudio && hostAudio.readyState >= 2 && !hostAudio.seeking) {
           const target = Math.max(0, (state.audioTrack.offset || 0) + (msg.time || 0));
@@ -1024,6 +1121,12 @@ iframe#engineFrame {
     if (muteBtn) {
       muteBtn.addEventListener('click', () => {
         applyMute(!state.muted);
+      });
+    }
+
+    if (videoAudioBtn) {
+      videoAudioBtn.addEventListener('click', () => {
+        setMixVideoAudioMode(!state.mixVideoAudio);
       });
     }
 

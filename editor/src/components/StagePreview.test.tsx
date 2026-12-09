@@ -14,6 +14,7 @@ afterEach(() => {
 });
 
 function createMockApi(): EngineIframeHandle & {
+  load: ReturnType<typeof vi.fn>;
   play: ReturnType<typeof vi.fn>;
   pause: ReturnType<typeof vi.fn>;
   seek: ReturnType<typeof vi.fn>;
@@ -21,11 +22,15 @@ function createMockApi(): EngineIframeHandle & {
   isMuted: ReturnType<typeof vi.fn>;
   setExternalAudio: ReturnType<typeof vi.fn>;
   isExternalAudio: ReturnType<typeof vi.fn>;
+  setMixVideoAudio: ReturnType<typeof vi.fn>;
+  isMixVideoAudio: ReturnType<typeof vi.fn>;
   time: ReturnType<typeof vi.fn>;
 } {
   let muted = false;
   let externalAudio = false;
+  let mixVideoAudio = false;
   return {
+    load: vi.fn(() => Promise.resolve()),
     play: vi.fn(),
     pause: vi.fn(),
     seek: vi.fn(() => Promise.resolve()),
@@ -37,6 +42,10 @@ function createMockApi(): EngineIframeHandle & {
       externalAudio = enabled;
     }),
     isExternalAudio: vi.fn(() => externalAudio),
+    setMixVideoAudio: vi.fn((enabled: boolean) => {
+      mixVideoAudio = enabled;
+    }),
+    isMixVideoAudio: vi.fn(() => mixVideoAudio),
     time: vi.fn(() => 0),
     duration: 15,
   };
@@ -279,5 +288,177 @@ describe('StagePreview — audio playback, transport sync, and mute control', ()
 
     fireEvent.error(audioEl);
     expect(screen.getByTestId('stage-audio-notice').textContent).toContain('تعذّر تحميل ملف الصوت');
+  });
+
+  it('FB-002: keeps host <audio> stable without stopping or restarting when content updates with the same audio URL', () => {
+    const api = createMockApi();
+    const initialContent = makeAudioContent('media/sample/audio_000_001.m4a');
+
+    const { rerender } = render(
+      <StagePreview
+        clip="sample"
+        theme="sham-riyada"
+        aspectRatio="9:16"
+        zoom="fit"
+        duration={15}
+        playheadTime={2}
+        isPlaying={false}
+        content={initialContent}
+        revision={1}
+        onSeek={vi.fn()}
+        onTogglePlay={vi.fn()}
+        onTimeSync={vi.fn()}
+        engineApiOverride={api}
+      />,
+    );
+
+    const audioEl = screen.getByTestId('stage-host-audio') as HTMLAudioElement;
+    Object.defineProperty(audioEl, 'readyState', { value: 4, configurable: true });
+    Object.defineProperty(audioEl, 'duration', { value: 15, configurable: true });
+    let paused = true;
+    Object.defineProperty(audioEl, 'paused', { get: () => paused, configurable: true });
+    const playSpy = vi.spyOn(audioEl, 'play').mockImplementation(() => {
+      paused = false;
+      return Promise.resolve();
+    });
+    const pauseSpy = vi.spyOn(audioEl, 'pause').mockImplementation(() => {
+      paused = true;
+    });
+
+    // External Space shortcut flips isPlaying=true directly via prop
+    rerender(
+      <StagePreview
+        clip="sample"
+        theme="sham-riyada"
+        aspectRatio="9:16"
+        zoom="fit"
+        duration={15}
+        playheadTime={2}
+        isPlaying={true}
+        content={initialContent}
+        revision={1}
+        onSeek={vi.fn()}
+        onTogglePlay={vi.fn()}
+        onTimeSync={vi.fn()}
+        engineApiOverride={api}
+      />,
+    );
+
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    expect(api.play).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('stage-audio-status').textContent).toContain('الصوت الرئيسي');
+
+    // New content object with identical audio URL (e.g. text edit or revision bump)
+    const editedContent: VideoContent = {
+      ...initialContent,
+      meta: { ...initialContent.meta, title: 'عنوان محدث' },
+      media: { ...initialContent.media },
+    };
+    rerender(
+      <StagePreview
+        clip="sample"
+        theme="sham-riyada"
+        aspectRatio="9:16"
+        zoom="fit"
+        duration={15}
+        playheadTime={2.1}
+        isPlaying={true}
+        content={editedContent}
+        revision={2}
+        onSeek={vi.fn()}
+        onTogglePlay={vi.fn()}
+        onTimeSync={vi.fn()}
+        engineApiOverride={api}
+      />,
+    );
+
+    // Same <audio> DOM node, still playing, never paused or re-played
+    expect(screen.getByTestId('stage-host-audio')).toBe(audioEl);
+    expect(pauseSpy).not.toHaveBeenCalled();
+    expect(playSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('FB-002: shows audio status for video-only clips and supports toggling video audio mix alongside primary audio', () => {
+    const api = createMockApi();
+    const videoOnlyContent: VideoContent = {
+      version: 1,
+      meta: {
+        title: 'مقطع فيديو فقط',
+        theme: 'sham-riyada',
+        fps: 30,
+        duration: 15,
+        aspectRatio: '9:16',
+      },
+      media: {
+        clipA: { src: 'media/sample/footage_a.mp4' },
+      },
+      scenes: [
+        {
+          id: 'sc_0',
+          layout: 'card',
+          from: 0,
+          to: 15,
+          footage: [{ at: 0, media: 'clipA', offset: 0 }],
+          items: [],
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <StagePreview
+        clip="demo"
+        theme="sham-riyada"
+        aspectRatio="9:16"
+        zoom="fit"
+        duration={15}
+        playheadTime={0}
+        isPlaying={false}
+        content={videoOnlyContent}
+        revision={1}
+        onSeek={vi.fn()}
+        onTogglePlay={vi.fn()}
+        onTimeSync={vi.fn()}
+        engineApiOverride={api}
+      />,
+    );
+
+    expect(api.setExternalAudio).toHaveBeenCalledWith(false);
+    expect(screen.getByTestId('stage-audio-status').textContent).toContain('صوت الفيديو');
+    expect(screen.queryByRole('button', { name: 'صوت الفيديو' })).toBeNull();
+
+    // Add primary audio alongside video footage -> shows mix toggle button
+    const mixedContent: VideoContent = {
+      ...videoOnlyContent,
+      media: {
+        ...videoOnlyContent.media,
+        voice: { src: 'media/sample/audio_000_001.m4a', audio: true, label: 'التعليق الصوتي' },
+      },
+    };
+    rerender(
+      <StagePreview
+        clip="sample"
+        theme="sham-riyada"
+        aspectRatio="9:16"
+        zoom="fit"
+        duration={15}
+        playheadTime={0}
+        isPlaying={false}
+        content={mixedContent}
+        revision={2}
+        onSeek={vi.fn()}
+        onTogglePlay={vi.fn()}
+        onTimeSync={vi.fn()}
+        engineApiOverride={api}
+      />,
+    );
+
+    expect(api.setExternalAudio).toHaveBeenCalledWith(true);
+    const mixBtn = screen.getByRole('button', { name: 'صوت الفيديو' });
+    expect(mixBtn.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(mixBtn);
+    expect(mixBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(api.setMixVideoAudio).toHaveBeenCalledWith(true);
+    expect(screen.getByTestId('stage-audio-status').textContent).toContain('التعليق الصوتي + فيديو');
   });
 });
