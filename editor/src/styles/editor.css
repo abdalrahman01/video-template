@@ -324,6 +324,18 @@ body,
   display: block;
 }
 
+.ed-audio-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 14px;
+  font-size: 12px;
+  background: var(--ed-surface-2);
+  color: var(--ed-accent);
+  border-top: 1px solid var(--ed-accent);
+}
+
 .ed-transport {
   display: flex;
   align-items: center;
