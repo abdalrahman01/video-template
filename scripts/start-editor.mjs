@@ -29,6 +29,7 @@ export const DEFAULT_SERVER_PORT = 4173;
 export const DEFAULT_EDITOR_PORT = 5173;
 export const DEFAULT_CLIP = 'sample';
 export const MIN_NODE_MAJOR = 20;
+export const PLAYWRIGHT_INSTALL_CMD = 'python3 -m venv .venv && .venv/bin/pip install playwright';
 
 /**
  * تحليل معاملات سطر الأوامر.
@@ -124,6 +125,62 @@ export function commandExists(cmd) {
   return res.status === 0;
 }
 
+function isExistingFile(filePath) {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * اكتشاف مسار Python المناسب للمشروع (.venv أو venv أو python3 من النظام).
+ */
+export function resolvePythonExecutable(
+  projectRoot = DEFAULT_PROJECT_ROOT,
+  { hasCommand = commandExists, env = process.env, platform = process.platform } = {},
+) {
+  const envPython = env.VIDEO_EDITOR_PYTHON?.trim();
+  if (envPython && isExistingFile(envPython)) {
+    return envPython;
+  }
+
+  const root = path.resolve(projectRoot);
+  const candidates = [
+    path.join(root, '.venv', 'bin', 'python3'),
+    path.join(root, '.venv', 'bin', 'python'),
+    path.join(root, 'venv', 'bin', 'python3'),
+    path.join(root, 'venv', 'bin', 'python'),
+  ];
+  if (platform === 'win32') {
+    candidates.push(
+      path.join(root, '.venv', 'Scripts', 'python.exe'),
+      path.join(root, 'venv', 'Scripts', 'python.exe'),
+    );
+  }
+
+  for (const candidate of candidates) {
+    if (isExistingFile(candidate)) {
+      return candidate;
+    }
+  }
+
+  return hasCommand('python3') ? 'python3' : null;
+}
+
+/**
+ * التحقق من توفر مكتبة playwright داخل بيئة Python المحددة.
+ * @param {string | null} pythonBin
+ * @returns {boolean}
+ */
+export function checkPythonPlaywright(pythonBin) {
+  if (!pythonBin) {
+    return false;
+  }
+  const res = spawnSync(pythonBin, ['-I', '-c', 'import playwright'], { stdio: 'ignore' });
+  return res.status === 0;
+}
+
 /**
  * فحص كافة المتطلبات اللازمة لتشغيل المحرر والتصدير.
  */
@@ -131,6 +188,9 @@ export function checkPrerequisites({
   projectRoot = DEFAULT_PROJECT_ROOT,
   nodeVersion = process.versions.node,
   hasCommand = commandExists,
+  hasPlaywright = checkPythonPlaywright,
+  env = process.env,
+  platform = process.platform,
 } = {}) {
   const checks = [];
 
@@ -227,13 +287,19 @@ export function checkPrerequisites({
     });
   }
 
-  // 6. فحص python3 (للتصدير)
-  if (hasCommand('python3')) {
+  // 6. فحص python3 / البيئة الافتراضية (للتصدير)
+  const pythonBin = resolvePythonExecutable(projectRoot, { hasCommand, env, platform });
+  if (pythonBin) {
+    const displayBin =
+      pythonBin === 'python3' ? 'python3' : path.relative(projectRoot, pythonBin) || pythonBin;
     checks.push({
       id: 'python3',
       label: 'أداة python3 (للتصدير)',
       status: 'ok',
-      message: 'أداة python3 متوفرة لتصدير الفيديو النهائي.',
+      message:
+        displayBin === 'python3'
+          ? 'أداة python3 متوفرة لتصدير الفيديو النهائي.'
+          : `بيئة Python متوفرة (${displayBin}) لتصدير الفيديو النهائي.`,
     });
   } else {
     checks.push({
@@ -242,6 +308,25 @@ export function checkPrerequisites({
       status: 'warn',
       message: 'أداة python3 غير مثبتة (مطلوبة لتصدير الفيديو عبر tools/render.py).',
       fix: 'brew install python3',
+    });
+  }
+
+  // 7. فحص مكتبة Playwright داخل بيئة Python (للتصدير)
+  if (pythonBin && hasPlaywright(pythonBin)) {
+    checks.push({
+      id: 'playwright',
+      label: 'مكتبة Playwright (للتصدير)',
+      status: 'ok',
+      message: 'مكتبة Playwright متوفرة في بيئة Python وجاهزة لتصدير الفيديو.',
+    });
+  } else {
+    checks.push({
+      id: 'playwright',
+      label: 'مكتبة Playwright (للتصدير)',
+      status: 'warn',
+      message:
+        'مكتبة Playwright غير مثبتة في بيئة Python (مطلوبة لتصدير الفيديو النهائي عبر tools/render.py؛ المحرر يعمل بدونها).',
+      fix: PLAYWRIGHT_INSTALL_CMD,
     });
   }
 

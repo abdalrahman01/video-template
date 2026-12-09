@@ -31,13 +31,24 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+MACOS_CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+
 CHROME_CANDIDATES = (
     '/usr/bin/google-chrome',
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    MACOS_CHROME_PATH,
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    os.path.expanduser('~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+    os.path.expanduser('~/Applications/Chromium.app/Contents/MacOS/Chromium'),
 )
+
+BROWSER_LAUNCH_ARGS = [
+    '--allow-file-access-from-files',
+    '--autoplay-policy=no-user-gesture-required',
+    '--force-device-scale-factor=1',
+    '--hide-scrollbars',
+]
 
 # Minimum frame count before auto mode enables parallel workers.
 AUTO_PARALLEL_MIN_FRAMES = 180  # ~6s @ 30fps
@@ -143,18 +154,26 @@ def build_ffmpeg_encode_cmd(fps: int, crf: str, preset: str, out_path: str, scal
     return cmd
 
 
-async def launch_browser(playwright, executable_path):
-    launch_kwargs = {
-        'args': [
-            '--allow-file-access-from-files',
-            '--autoplay-policy=no-user-gesture-required',
-            '--force-device-scale-factor=1',
-            '--hide-scrollbars',
-        ]
-    }
+async def launch_browser(playwright, executable_path=None):
+    """Launch Chromium/Chrome, automatically falling back to system Chrome if bundled Chromium is missing."""
+    attempts = []
     if executable_path:
-        launch_kwargs['executable_path'] = executable_path
-    return await playwright.chromium.launch(**launch_kwargs)
+        attempts.append({'args': BROWSER_LAUNCH_ARGS, 'executable_path': executable_path})
+        attempts.append({'args': BROWSER_LAUNCH_ARGS, 'channel': 'chrome'})
+        attempts.append({'args': BROWSER_LAUNCH_ARGS})
+    else:
+        attempts.append({'args': BROWSER_LAUNCH_ARGS})
+        attempts.append({'args': BROWSER_LAUNCH_ARGS, 'channel': 'chrome'})
+        if os.path.isfile(MACOS_CHROME_PATH):
+            attempts.append({'args': BROWSER_LAUNCH_ARGS, 'executable_path': MACOS_CHROME_PATH})
+
+    last_error = None
+    for launch_kwargs in attempts:
+        try:
+            return await playwright.chromium.launch(**launch_kwargs)
+        except Exception as exc:
+            last_error = exc
+    raise last_error
 
 
 async def prepare_page(browser, html_path: str, device_scale_factor: float = 1.0, stage_override=None):
