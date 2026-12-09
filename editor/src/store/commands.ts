@@ -1,13 +1,21 @@
-import type { ComponentType, ContentItem, Scene, VideoContent } from '@video-editor/schema';
+import type { ComponentType, ContentItem, FootageCut, Scene, VideoContent } from '@video-editor/schema';
 import type { JsonPatchOp } from '../api/syncClient.js';
 import { createUniqueItemId } from '../utils/itemFactory.js';
 
 export const CLIPBOARD_FORMAT = 'sham-riyada-items-v1' as const;
+export const FOOTAGE_CLIPBOARD_FORMAT = 'sham-riyada-footage-v1' as const;
 
 export interface ItemRef {
   readonly sceneIdx: number;
   readonly itemIdx: number;
   readonly itemId?: string;
+}
+
+export type ItemSelectionRef = ItemRef;
+
+export interface FootageSelectionRef {
+  readonly sceneIdx: number;
+  readonly cutIdx: number;
 }
 
 export interface EditorCommand {
@@ -19,6 +27,17 @@ export interface ClipboardPayload {
   readonly format: typeof CLIPBOARD_FORMAT;
   readonly baselineAt: number;
   readonly items: ContentItem[];
+}
+
+export interface FootageClipboardEntry {
+  readonly cut: FootageCut;
+  readonly relAt: number;
+}
+
+export interface FootageClipboardPayload {
+  readonly kind: 'footage';
+  readonly format: typeof FOOTAGE_CLIPBOARD_FORMAT;
+  readonly cuts: FootageClipboardEntry[];
 }
 
 const MIN_SCENE_SPLIT_MARGIN = 0.05;
@@ -529,4 +548,265 @@ export function createPasteItemsCommand(
   }
 
   return { labelAr, ops };
+}
+
+/** Return the list of FootageCut entries for a scene (normalizing single object vs array). */
+function getSceneFootageList(scene: Scene | undefined): FootageCut[] {
+  if (!scene?.footage) return [];
+  return Array.isArray(scene.footage) ? scene.footage : [scene.footage];
+}
+
+/** Filter valid in-bounds footage references and remove duplicates. */
+export function dedupeValidFootageRefs(
+  doc: VideoContent,
+  targets: readonly FootageSelectionRef[],
+): FootageSelectionRef[] {
+  const seen = new Set<string>();
+  const valid: FootageSelectionRef[] = [];
+
+  for (const ref of targets) {
+    const scene = doc.scenes[ref.sceneIdx];
+    const cuts = getSceneFootageList(scene);
+    if (ref.cutIdx < 0 || ref.cutIdx >= cuts.length) continue;
+    const key = `${ref.sceneIdx}:${ref.cutIdx}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    valid.push({ sceneIdx: ref.sceneIdx, cutIdx: ref.cutIdx });
+  }
+
+  return valid;
+}
+
+/**
+ * Serialize one or more footage cuts into a structured JSON clipboard payload
+ * preserving relative time offsets (`relAt`) between cuts.
+ */
+export function serializeFootageForClipboard(
+  doc: VideoContent,
+  targets: readonly FootageSelectionRef[],
+): string | null {
+  const valid = dedupeValidFootageRefs(doc, targets);
+  if (valid.length === 0) return null;
+
+  const entries = valid.map((ref) => {
+    const scene = doc.scenes[ref.sceneIdx]!;
+    const cuts = getSceneFootageList(scene);
+    const cut = cuts[ref.cutIdx]!;
+    const effectiveAt = cut.at ?? scene.from;
+    return {
+      sceneIdx: ref.sceneIdx,
+      cutIdx: ref.cutIdx,
+      effectiveAt,
+      cut,
+    };
+  });
+
+  entries.sort((a, b) => {
+    if (a.effectiveAt !== b.effectiveAt) return a.effectiveAt - b.effectiveAt;
+    if (a.sceneIdx !== b.sceneIdx) return a.sceneIdx - b.sceneIdx;
+    return a.cutIdx - b.cutIdx;
+  });
+
+  const baselineAt = entries[0]!.effectiveAt;
+  const cuts: FootageClipboardEntry[] = entries.map((entry) => ({
+    cut: structuredClone(entry.cut),
+    relAt: roundTime(entry.effectiveAt - baselineAt),
+  }));
+
+  const payload: FootageClipboardPayload = {
+    kind: 'footage',
+    format: FOOTAGE_CLIPBOARD_FORMAT,
+    cuts,
+  };
+
+  return JSON.stringify(payload);
+}
+
+/** Parse and validate a footage clipboard JSON string. */
+export function parseFootageClipboardPayload(
+  jsonText: string | null | undefined,
+): FootageClipboardPayload | null {
+  if (typeof jsonText !== 'string' || jsonText.trim().length === 0) {
+    return null;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return null;
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+
+  const record = parsed as Record<string, unknown>;
+  if (record.kind !== 'footage') {
+    return null;
+  }
+  if (record.format !== undefined && record.format !== FOOTAGE_CLIPBOARD_FORMAT) {
+    return null;
+  }
+  if (!Array.isArray(record.cuts) || record.cuts.length === 0) {
+    return null;
+  }
+
+  const normalized: FootageClipboardEntry[] = [];
+  for (const rawEntry of record.cuts) {
+    if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) return null;
+    const entryRec = rawEntry as Record<string, unknown>;
+    if (typeof entryRec.relAt !== 'number' || !Number.isFinite(entryRec.relAt) || entryRec.relAt < 0) {
+      return null;
+    }
+    const rawCut = entryRec.cut;
+    if (!rawCut || typeof rawCut !== 'object' || Array.isArray(rawCut)) return null;
+    const cutRec = rawCut as Record<string, unknown>;
+    if (typeof cutRec.media !== 'string' || cutRec.media.length === 0) return null;
+    normalized.push({
+      cut: structuredClone(rawCut) as FootageCut,
+      relAt: entryRec.relAt,
+    });
+  }
+
+  return {
+    kind: 'footage',
+    format: FOOTAGE_CLIPBOARD_FORMAT,
+    cuts: normalized,
+  };
+}
+
+/**
+ * Delete one or more footage cuts across scenes as a single undoable JSON Patch command.
+ * Preserves schema validity: removes `footage` entirely when all cuts in a scene are deleted.
+ */
+export function createDeleteFootageCommand(
+  doc: VideoContent,
+  targets: readonly FootageSelectionRef[],
+  customLabelAr?: string,
+): EditorCommand {
+  const valid = dedupeValidFootageRefs(doc, targets);
+  const labelAr =
+    customLabelAr ?? (valid.length > 1 ? `حذف ${valid.length} لقطات` : 'حذف لقطة');
+  if (valid.length === 0) {
+    return { labelAr, ops: [] };
+  }
+
+  const removedByScene = new Map<number, Set<number>>();
+  for (const ref of valid) {
+    let set = removedByScene.get(ref.sceneIdx);
+    if (!set) {
+      set = new Set<number>();
+      removedByScene.set(ref.sceneIdx, set);
+    }
+    set.add(ref.cutIdx);
+  }
+
+  const ops: JsonPatchOp[] = [];
+  const sceneIndices = [...removedByScene.keys()].sort((a, b) => a - b);
+
+  for (const sceneIdx of sceneIndices) {
+    const scene = doc.scenes[sceneIdx];
+    if (!scene?.footage) continue;
+    const removedSet = removedByScene.get(sceneIdx)!;
+
+    if (Array.isArray(scene.footage)) {
+      const remaining = scene.footage
+        .filter((_, idx) => !removedSet.has(idx))
+        .map((cut) => structuredClone(cut));
+
+      if (remaining.length === 0) {
+        ops.push({ op: 'remove', path: `/scenes/${sceneIdx}/footage` });
+      } else {
+        ops.push({ op: 'replace', path: `/scenes/${sceneIdx}/footage`, value: remaining });
+      }
+    } else if (removedSet.has(0)) {
+      ops.push({ op: 'remove', path: `/scenes/${sceneIdx}/footage` });
+    }
+  }
+
+  return { labelAr, ops };
+}
+
+export interface PasteFootageResult {
+  readonly command: EditorCommand;
+  readonly destSceneIdx: number;
+  readonly pastedRefs: FootageSelectionRef[];
+}
+
+/**
+ * Paste footage cuts at `playheadTime` inside the target scene, preserving relative `relAt`
+ * spacing and sorting the resulting `footage` array by `at` in a single undoable JSON Patch.
+ */
+export function createPasteFootageCommandWithSelection(
+  doc: VideoContent,
+  payload: FootageClipboardPayload,
+  playheadTime: number,
+  preferredSceneIdx?: number,
+): PasteFootageResult {
+  const labelAr = payload.cuts.length > 1 ? `لصق ${payload.cuts.length} لقطات` : 'لصق لقطة';
+  if (doc.scenes.length === 0 || payload.cuts.length === 0) {
+    return { command: { labelAr, ops: [] }, destSceneIdx: 0, pastedRefs: [] };
+  }
+
+  const destSceneIdx =
+    preferredSceneIdx !== undefined && doc.scenes[preferredSceneIdx]
+      ? preferredSceneIdx
+      : findSceneIndexAtTime(doc, playheadTime);
+
+  const destScene = doc.scenes[destSceneIdx]!;
+  const { from, to } = getSceneBounds(doc, destSceneIdx);
+  const maxStart = Math.max(from, to - MIN_ITEM_DURATION);
+
+  const existingCuts = getSceneFootageList(destScene).map((cut, idx) => ({
+    cut: structuredClone(cut),
+    order: idx,
+    isPasted: false,
+  }));
+
+  const pastedEntries = payload.cuts.map((entry, idx) => {
+    const cloned = structuredClone(entry.cut);
+    cloned.at = roundTime(clamp(playheadTime + entry.relAt, from, maxStart));
+    return {
+      cut: cloned,
+      order: existingCuts.length + idx,
+      isPasted: true,
+    };
+  });
+
+  const combined = [...existingCuts, ...pastedEntries].sort((a, b) => {
+    const atA = a.cut.at ?? from;
+    const atB = b.cut.at ?? from;
+    if (atA !== atB) return atA - atB;
+    return a.order - b.order;
+  });
+
+  const pastedRefs: FootageSelectionRef[] = [];
+  combined.forEach((entry, idx) => {
+    if (entry.isPasted) {
+      pastedRefs.push({ sceneIdx: destSceneIdx, cutIdx: idx });
+    }
+  });
+
+  const mergedCuts = combined.map((entry) => entry.cut);
+  const op: JsonPatchOp =
+    destScene.footage === undefined
+      ? { op: 'add', path: `/scenes/${destSceneIdx}/footage`, value: mergedCuts }
+      : { op: 'replace', path: `/scenes/${destSceneIdx}/footage`, value: mergedCuts };
+
+  return {
+    command: { labelAr, ops: [op] },
+    destSceneIdx,
+    pastedRefs,
+  };
+}
+
+/** Convenience wrapper returning just the `EditorCommand` for pasting footage cuts. */
+export function createPasteFootageCommand(
+  doc: VideoContent,
+  payload: FootageClipboardPayload,
+  playheadTime: number,
+  preferredSceneIdx?: number,
+): EditorCommand {
+  return createPasteFootageCommandWithSelection(doc, payload, playheadTime, preferredSceneIdx).command;
 }
