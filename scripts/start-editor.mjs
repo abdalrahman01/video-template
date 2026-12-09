@@ -309,7 +309,13 @@ export function openBrowser(url, platform = process.platform) {
  */
 export function waitForPort(
   port,
-  { host = DEFAULT_HOST, timeoutMs = 30_000, intervalMs = 200, shouldAbort = () => false } = {},
+  {
+    host = DEFAULT_HOST,
+    timeoutMs = 30_000,
+    intervalMs = 200,
+    shouldAbort = () => false,
+    createSocket = net.createConnection,
+  } = {},
 ) {
   const startedAt = Date.now();
 
@@ -320,7 +326,7 @@ export function waitForPort(
         return;
       }
 
-      const socket = net.createConnection({ host, port });
+      const socket = createSocket({ host, port });
       let settled = false;
 
       socket.once('connect', () => {
