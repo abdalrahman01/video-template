@@ -190,7 +190,7 @@ async def prepare_page(browser, html_path: str, device_scale_factor: float = 1.0
     pg.on('pageerror', lambda e: print('[pageerror]', str(e)[:300], file=sys.stderr))
     await pg.goto('file://' + html_path + '?render')
     await pg.wait_for_function(
-        'window.__video && window.__video.__isReady===undefined ? !!window.__video : true',
+        'Boolean(window.__video && window.__video.ready)',
         timeout=20000,
     )
     await pg.evaluate('window.__video.ready.then(()=>window.__rdy=1)')
