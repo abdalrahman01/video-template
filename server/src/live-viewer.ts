@@ -166,6 +166,32 @@ export function buildMediaMapForBrowser(
     mediaOut[mid] = mapped;
   }
 
+  const meta = (content.meta ?? {}) as Record<string, unknown>;
+  if (typeof meta.audio === 'string' && meta.audio.trim() && !mediaOut[meta.audio]) {
+    const src = meta.audio.trim();
+    const label = path.basename(src) || src;
+    let missing = true;
+    let url = src;
+    try {
+      const resolved = resolveSafePath(projectRoot, src);
+      if (fs.existsSync(resolved)) {
+        missing = false;
+        const rel = path.relative(projectRoot, resolved).split(path.sep).map(encodeURIComponent).join('/');
+        url = `/assets/${rel}`;
+      }
+    } catch {
+      missing = true;
+    }
+    const mapped: Record<string, unknown> = {
+      url,
+      label: missing ? `${label} (missing)` : label,
+      audio: true,
+      audioOffset: typeof meta.audioOffset === 'number' ? meta.audioOffset : 0,
+    };
+    if (missing) mapped.missing = true;
+    mediaOut.__meta_audio = mapped;
+  }
+
   return mediaOut;
 }
 
@@ -279,6 +305,14 @@ body.embed-mode #ui { display: none !important; }
         } else if (msg.type === 'pause') {
           window.__video && window.__video.pause();
           notifyParent('paused', { reqId, time: Engine.t || 0 });
+        } else if (msg.type === 'setMuted') {
+          if (window.__video && typeof window.__video.setMuted === 'function') {
+            window.__video.setMuted(!!msg.muted);
+          }
+          notifyParent('muted', {
+            reqId,
+            muted: window.__video && typeof window.__video.isMuted === 'function' ? window.__video.isMuted() : !!msg.muted
+          });
         } else if (msg.type === 'boundsOf') {
           notifyParent('bounds', { reqId, bounds: Engine.boundsOf(msg.itemId) });
         } else if (msg.type === 'itemsAt') {
@@ -528,12 +562,13 @@ iframe#engineFrame {
     </div>
 
     <main class="stage-wrap">
-      <iframe id="engineFrame" src="/embed/${encodeURIComponent(activeClip)}?theme=${encodeURIComponent(themeData.themeName)}" title="مسرح المعاينة الحية"></iframe>
+      <iframe id="engineFrame" allow="autoplay" src="/embed/${encodeURIComponent(activeClip)}?theme=${encodeURIComponent(themeData.themeName)}" title="مسرح المعاينة الحية"></iframe>
     </main>
 
     <section class="timeline-bar">
       <div class="transport">
         <button id="playBtn" type="button">▶ تشغيل</button>
+        <button id="muteBtn" type="button" aria-label="كتم الصوت" aria-pressed="false" title="كتم الصوت">🔊</button>
         <input id="scrub" type="range" min="0" max="10" step="0.01" value="0">
         <span id="clock" class="clock">0.00s / 0.00s</span>
       </div>
@@ -550,6 +585,7 @@ iframe#engineFrame {
       duration: 10,
       t: 0,
       playing: false,
+      muted: false,
       ws: null,
       content: null
     };
@@ -563,6 +599,7 @@ iframe#engineFrame {
     const conflictBanner = document.getElementById('conflictBanner');
     const validationBanner = document.getElementById('validationBanner');
     const playBtn = document.getElementById('playBtn');
+    const muteBtn = document.getElementById('muteBtn');
     const scrub = document.getElementById('scrub');
     const clock = document.getElementById('clock');
     const sceneStrip = document.getElementById('sceneStrip');
@@ -572,9 +609,63 @@ iframe#engineFrame {
       statusPill.classList.toggle('error', !!isError);
     }
 
+    function getFrameApi() {
+      try {
+        return (frame.contentWindow && frame.contentWindow.__video) || null;
+      } catch {
+        return null;
+      }
+    }
+
     function sendToFrame(msg) {
       if (!frame.contentWindow) return;
       frame.contentWindow.postMessage({ target: 'video-engine-embed', ...msg }, window.location.origin);
+    }
+
+    function applyMute(nextMuted) {
+      state.muted = !!nextMuted;
+      if (muteBtn) {
+        muteBtn.textContent = state.muted ? '🔇' : '🔊';
+        muteBtn.setAttribute('aria-pressed', String(state.muted));
+        muteBtn.setAttribute('aria-label', state.muted ? 'إلغاء كتم الصوت' : 'كتم الصوت');
+        muteBtn.title = state.muted ? 'إلغاء كتم الصوت' : 'كتم الصوت';
+      }
+      const api = getFrameApi();
+      if (api && typeof api.setMuted === 'function') {
+        api.setMuted(state.muted);
+      } else {
+        sendToFrame({ type: 'setMuted', muted: state.muted });
+      }
+    }
+
+    function setPlaying(nextPlaying) {
+      state.playing = !!nextPlaying;
+      playBtn.textContent = state.playing ? '❚❚ إيقاف' : '▶ تشغيل';
+      const api = getFrameApi();
+      if (state.playing) {
+        if (api && typeof api.setMuted === 'function') api.setMuted(state.muted);
+        if (api && typeof api.play === 'function') {
+          api.play();
+        } else {
+          sendToFrame({ type: 'play' });
+        }
+      } else {
+        if (api && typeof api.pause === 'function') {
+          api.pause();
+        } else {
+          sendToFrame({ type: 'pause' });
+        }
+      }
+    }
+
+    function seekTo(t) {
+      updateClock(t);
+      const api = getFrameApi();
+      if (api && typeof api.seek === 'function') {
+        api.seek(t);
+      } else {
+        sendToFrame({ type: 'seek', t });
+      }
     }
 
     function updateActiveScene(t) {
@@ -625,8 +716,7 @@ iframe#engineFrame {
         el.textContent = (sc.id || ('مشهد ' + (idx + 1))) + ' (' + itemCount + ')';
         el.title = 'من ' + from + 's إلى ' + to + 's';
         el.onclick = () => {
-          updateClock(from);
-          sendToFrame({ type: 'seek', t: from });
+          seekTo(from);
         };
         sceneStrip.appendChild(el);
       });
@@ -719,21 +809,39 @@ iframe#engineFrame {
       if (!msg || msg.source !== 'video-engine-embed') return;
       if (msg.type === 'ready' || msg.type === 'loaded' || msg.type === 'patched' || msg.type === 'tick') {
         updateClock(msg.time || 0, msg.duration);
+        if (msg.type === 'ready' || msg.type === 'loaded') {
+          applyMute(state.muted);
+        }
+        if (msg.type === 'tick' && state.playing && state.duration > 0 && (msg.time || 0) >= state.duration - 0.005) {
+          state.playing = false;
+          playBtn.textContent = '▶ تشغيل';
+        }
       } else if (msg.type === 'seeked') {
         updateClock(msg.time || 0);
       }
     });
 
     playBtn.addEventListener('click', () => {
-      state.playing = !state.playing;
-      playBtn.textContent = state.playing ? '❚❚ إيقاف' : '▶ تشغيل';
-      sendToFrame({ type: state.playing ? 'play' : 'pause' });
+      setPlaying(!state.playing);
+    });
+
+    if (muteBtn) {
+      muteBtn.addEventListener('click', () => {
+        applyMute(!state.muted);
+      });
+    }
+
+    window.addEventListener('keydown', (event) => {
+      if (event.code !== 'Space') return;
+      const tag = (document.activeElement && document.activeElement.tagName) || '';
+      if (/INPUT|TEXTAREA|SELECT|BUTTON/.test(tag)) return;
+      event.preventDefault();
+      setPlaying(!state.playing);
     });
 
     scrub.addEventListener('input', () => {
       const t = Number(scrub.value);
-      updateClock(t);
-      sendToFrame({ type: 'seek', t });
+      seekTo(t);
     });
 
     clipSelect.addEventListener('change', () => {

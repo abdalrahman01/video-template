@@ -31,6 +31,7 @@ import {
 } from './timeline/timelineMath.js';
 import {
   COMPONENT_DRAG_MIME,
+  MEDIA_DRAG_MIME,
   type PackedTimelineItem,
   type WordTiming,
 } from './timeline/types.js';
@@ -56,6 +57,7 @@ export interface TimelineDockProps {
     sceneIdx: number,
     wordAnchor?: ActiveWordAnchor,
   ) => void;
+  onDropMedia?: (mediaKey: string, at: number, sceneIdx: number) => void;
 }
 
 interface DragPreviewState {
@@ -81,6 +83,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   onPatch,
   onSelectWord,
   onDropComponent,
+  onDropMedia,
 }) => {
   const [pxPerSecond, setPxPerSecond] = useState<number>(initialPxPerSecond);
   const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
@@ -264,17 +267,29 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   const handleTrackDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDropActive(false);
-    if (!content || !onDropComponent) return;
+    if (!content) return;
 
-    const rawType = (e.dataTransfer.getData(COMPONENT_DRAG_MIME) ||
-      e.dataTransfer.getData('text/plain')) as ComponentType;
-    if (!rawType || !(rawType in COMPONENT_REGISTRY)) return;
+    const mediaKeyFromMime = e.dataTransfer.getData(MEDIA_DRAG_MIME);
+    const plainText = e.dataTransfer.getData('text/plain');
+    const mediaKey =
+      mediaKeyFromMime ||
+      (plainText.startsWith('media:') ? plainText.slice('media:'.length) : '');
 
     const container = canvasRef.current;
     const rect = container?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
     const rawTime = clientXToTime(e.clientX, rect, pxPerSecond, duration, true);
     const snapped = snapTime(rawTime, snapPoints, pxPerSecond, snapEnabled);
     const targetSceneIdx = findSceneIndexAtTime(content.scenes, snapped.time, duration);
+
+    if (mediaKey) {
+      onDropMedia?.(mediaKey, snapped.time, targetSceneIdx);
+      return;
+    }
+
+    if (!onDropComponent) return;
+
+    const rawType = (e.dataTransfer.getData(COMPONENT_DRAG_MIME) || plainText) as ComponentType;
+    if (!rawType || !(rawType in COMPONENT_REGISTRY)) return;
 
     let wordAnchor: ActiveWordAnchor | undefined;
     if (snapped.snappedTo?.kind === 'word' && snapped.snappedTo.wordIndex !== undefined) {
@@ -470,7 +485,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                       title={`المشهد ${sIdx + 1} (${scene.layout}) ${formatTimecode(sceneStart)}–${formatTimecode(sceneEnd)}`}
                       onClick={() => {
                         onSelect({ kind: 'scene', sceneIdx: sIdx });
-                        onSeek(sceneStart);
                       }}
                     >
                       <span>
@@ -506,7 +520,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                     title={`لقطة: ${seg.label} (${seg.src})${seg.offset ? ` · إزاحة ${seg.offset}ث` : ''}`}
                     onClick={() => {
                       onSelect({ kind: 'scene', sceneIdx: seg.sceneIdx });
-                      onSeek(seg.start);
                     }}
                   >
                     <span className="ed-footage-thumb" aria-hidden="true">
@@ -530,7 +543,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   aria-label={`${kf.label} عند ${kf.at}ث`}
                   onClick={() => {
                     onSelect({ kind: 'scene', sceneIdx: kf.sceneIdx });
-                    onSeek(kf.at);
                   }}
                 />
               ))}
@@ -586,7 +598,6 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                       onPointerDown={(e) => startItemDrag(e, item, 'move')}
                       onClick={() => {
                         onSelect({ kind: 'item', sceneIdx: item.sceneIdx, itemIdx: item.itemIdx });
-                        onSeek(item.start);
                       }}
                     >
                       {item.labelAr}

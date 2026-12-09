@@ -11,7 +11,7 @@ import {
 } from '@video-editor/schema';
 import { TRANSITION_LABELS_AR } from '../theme/palettes.js';
 import { MediaUploadDropzone } from './media/MediaUploadDropzone.js';
-import { COMPONENT_DRAG_MIME } from './timeline/types.js';
+import { COMPONENT_DRAG_MIME, MEDIA_DRAG_MIME } from './timeline/types.js';
 
 type LibraryTab = 'components' | 'transitions' | 'media';
 
@@ -24,6 +24,7 @@ export interface LibraryPanelProps {
   onSelectTransition: (transition: TransitionType) => void;
   onMediaUploaded?: (mediaKey: string, src: string) => void;
   onWaveformReady?: (mediaKey: string, peaks: number[]) => void;
+  onAddMediaToTimeline?: (mediaKey: string) => void;
 }
 
 const CATEGORY_ORDER: readonly ComponentCategory[] = [
@@ -42,6 +43,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
   onSelectTransition,
   onMediaUploaded,
   onWaveformReady,
+  onAddMediaToTimeline,
 }) => {
   const [tab, setTab] = useState<LibraryTab>('components');
   const [query, setQuery] = useState('');
@@ -187,7 +189,17 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
           ) : (
             <div className="ed-card-list">
               {mediaEntries.map(([key, entry]) => (
-                <div key={key} className="ed-media-card">
+                <div
+                  key={key}
+                  className="ed-media-card"
+                  draggable={true}
+                  title="اسحب إلى الخط الزمني أو انقر لإضافة الوسيط"
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData(MEDIA_DRAG_MIME, key);
+                    e.dataTransfer.setData('text/plain', `media:${key}`);
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
+                >
                   <div className="ed-lib-card-head">
                     <span className="ed-lib-card-title">{entry.label ?? key}</span>
                     {entry.audio && <span className="ed-pill-badge">صوت</span>}
@@ -195,6 +207,13 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
                   <div className="ed-lib-card-code" dir="ltr">
                     {key} → {entry.src}
                   </div>
+                  <button
+                    type="button"
+                    className="ed-btn ed-btn-subtle"
+                    onClick={() => onAddMediaToTimeline?.(key)}
+                  >
+                    + إضافة للخط الزمني
+                  </button>
                 </div>
               ))}
             </div>

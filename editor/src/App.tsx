@@ -396,6 +396,56 @@ export const EditorApp: React.FC<EditorAppProps> = ({
     [content, dispatchPatch, store],
   );
 
+  const addMediaToScene = useCallback(
+    (mediaKey: string, targetSceneIdx: number, at: number) => {
+      if (!content || content.scenes.length === 0) return;
+      const clampedSceneIdx = Math.max(0, Math.min(targetSceneIdx, content.scenes.length - 1));
+      const scene = content.scenes[clampedSceneIdx];
+      if (!scene) return;
+
+      const sceneEnd = scene.to ?? content.meta.duration;
+      const rawAt = Number.isFinite(at) ? at : scene.from;
+      const clampedAt =
+        Math.round(Math.max(scene.from, Math.min(rawAt, Math.max(scene.from, sceneEnd - 0.1))) * 100) /
+        100;
+      const newCut = { media: mediaKey, at: clampedAt };
+
+      let ops: JsonPatchOp[];
+      if (!scene.footage) {
+        ops = [{ op: 'add', path: `/scenes/${clampedSceneIdx}/footage`, value: newCut }];
+      } else {
+        const existingCuts = Array.isArray(scene.footage) ? scene.footage : [scene.footage];
+        const nextCuts = [
+          ...existingCuts.map((c) => ({ ...c, at: c.at ?? scene.from })),
+          newCut,
+        ].sort((a, b) => (a.at ?? scene.from) - (b.at ?? scene.from));
+        ops = [{ op: 'replace', path: `/scenes/${clampedSceneIdx}/footage`, value: nextCuts }];
+      }
+
+      dispatchPatch(ops, `إضافة الوسيط ${mediaKey} إلى الخط الزمني`);
+      store.setSelection({ kind: 'scene', sceneIdx: clampedSceneIdx });
+    },
+    [content, dispatchPatch, store],
+  );
+
+  const handleAddMediaToTimeline = useCallback(
+    (mediaKey: string) => {
+      if (!content || content.scenes.length === 0) return;
+      const scene = content.scenes[activeSceneIdx];
+      if (!scene) return;
+      const targetAt = Math.max(scene.from, playheadTime);
+      addMediaToScene(mediaKey, activeSceneIdx, targetAt);
+    },
+    [activeSceneIdx, addMediaToScene, content, playheadTime],
+  );
+
+  const handleDropMediaOnTimeline = useCallback(
+    (mediaKey: string, at: number, targetSceneIdx: number) => {
+      addMediaToScene(mediaKey, targetSceneIdx, at);
+    },
+    [addMediaToScene],
+  );
+
   const handleDeleteItem = useCallback(
     (sceneIdx: number, itemIdx: number) => {
       dispatchPatch([{ op: 'remove', path: `/scenes/${sceneIdx}/items/${itemIdx}` }], 'حذف عنصر');
@@ -659,6 +709,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
           onSelectTransition={handleSelectTransition}
           onMediaUploaded={handleMediaUploaded}
           onWaveformReady={handleWaveformReady}
+          onAddMediaToTimeline={handleAddMediaToTimeline}
         />
 
         <StagePreview
@@ -711,6 +762,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         onPatch={(ops) => dispatchPatch(ops, 'تعديل على الخط الزمني')}
         onSelectWord={setActiveSelectedWord}
         onDropComponent={handleDropComponentOnTimeline}
+        onDropMedia={handleDropMediaOnTimeline}
       />
     </div>
   );

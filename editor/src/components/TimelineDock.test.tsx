@@ -9,7 +9,7 @@ import {
   collectTimelineItems,
   packItemsIntoLanes,
 } from './timeline/lanePacking.js';
-import { COMPONENT_DRAG_MIME } from './timeline/types.js';
+import { COMPONENT_DRAG_MIME, MEDIA_DRAG_MIME } from './timeline/types.js';
 
 afterEach(() => {
   cleanup();
@@ -392,5 +392,130 @@ describe('Phase 2 Step 5 — Multi-track Timeline (TimelineDock)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'تكبير الخط الزمني' }));
     const zoomedWidth = parseInt(canvas.style.width, 10);
     expect(zoomedWidth).toBeGreaterThan(initialWidth);
+  });
+
+  it('FB-001: clicking an item, scene, footage, or keyframe calls onSelect without calling onSeek, while ruler still seeks', () => {
+    const content = makeMultiTrackContent();
+    const onSelect = vi.fn();
+    const onSeek = vi.fn();
+
+    render(
+      <TimelineDock
+        content={content}
+        playheadTime={7.5}
+        selection={{ kind: 'none' }}
+        words={SAMPLE_WORDS}
+        initialPxPerSecond={100}
+        onSelect={onSelect}
+        onSeek={onSeek}
+      />,
+    );
+
+    // 1. Click an item block
+    const hookBlock = screen.getByTestId('timeline-item-it_hook');
+    fireEvent.click(hookBlock.querySelector('.ed-item-chip')!);
+    expect(onSelect).toHaveBeenCalledWith({ kind: 'item', sceneIdx: 0, itemIdx: 0 });
+    expect(onSeek).not.toHaveBeenCalled();
+
+    // 2. Click a scene block
+    const scenesTrack = screen.getByTestId('timeline-scenes-track');
+    const secondSceneBtn = scenesTrack.querySelectorAll('.ed-scene-block')[1]!;
+    fireEvent.click(secondSceneBtn);
+    expect(onSelect).toHaveBeenCalledWith({ kind: 'scene', sceneIdx: 1 });
+    expect(onSeek).not.toHaveBeenCalled();
+
+    // 3. Click a footage block
+    const footageTrack = screen.getByTestId('timeline-footage-track');
+    const footageBtn = footageTrack.querySelectorAll('.ed-footage-block')[1]!;
+    fireEvent.click(footageBtn);
+    expect(onSelect).toHaveBeenCalledWith({ kind: 'scene', sceneIdx: 0 });
+    expect(onSeek).not.toHaveBeenCalled();
+
+    // 4. Click a keyframe marker
+    const keyframesTrack = screen.getByTestId('timeline-keyframes-track');
+    const keyframeBtn = keyframesTrack.querySelector('.ed-keyframe-diamond')!;
+    fireEvent.click(keyframeBtn);
+    expect(onSelect).toHaveBeenCalledWith({ kind: 'scene', sceneIdx: 0 });
+    expect(onSeek).not.toHaveBeenCalled();
+
+    // 5. Clicking on the time ruler STILL calls onSeek
+    const canvas = screen.getByTestId('timeline-canvas');
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      right: 2000,
+      width: 2000,
+      top: 0,
+      bottom: 200,
+      height: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    const ruler = screen.getByTestId('timeline-ruler');
+    // In RTL with 100 px/s and right=2000: clientX=1700 => 300px => 3.0s
+    fireEvent.pointerDown(ruler, { clientX: 1700 });
+    expect(onSeek).toHaveBeenCalledWith(3);
+  });
+
+  it('FB-003: dropping media with MEDIA_DRAG_MIME on footage track or canvas calls onDropMedia with exact time and sceneIdx', () => {
+    const content = makeMultiTrackContent();
+    const onDropMedia = vi.fn();
+
+    render(
+      <TimelineDock
+        content={content}
+        playheadTime={0}
+        selection={{ kind: 'none' }}
+        words={[]}
+        initialPxPerSecond={100}
+        onSelect={vi.fn()}
+        onSeek={vi.fn()}
+        onDropMedia={onDropMedia}
+      />,
+    );
+
+    // Disable snapping for exact coordinate verification
+    fireEvent.click(screen.getByRole('button', { name: /التصاق/ }));
+
+    const canvas = screen.getByTestId('timeline-canvas');
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      right: 2000,
+      width: 2000,
+      top: 0,
+      bottom: 200,
+      height: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Drop on footage track at 12.5s (RTL: 2000 - 750 = 1250px / 100 px/s = 12.5s -> scene 1)
+    const footageTrack = screen.getByTestId('timeline-footage-track');
+    const dropEvent = createEvent.drop(footageTrack);
+    Object.defineProperty(dropEvent, 'clientX', { value: 750 });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: {
+        getData: (mime: string) =>
+          mime === MEDIA_DRAG_MIME ? 'broll' : mime === 'text/plain' ? 'media:broll' : '',
+      },
+    });
+    fireEvent(footageTrack, dropEvent);
+
+    expect(onDropMedia).toHaveBeenCalledTimes(1);
+    expect(onDropMedia).toHaveBeenCalledWith('broll', 12.5, 1);
+
+    // Drop on timeline canvas using text/plain fallback at 4.0s (RTL: 2000 - 1600 = 400px -> scene 0)
+    const fallbackDrop = createEvent.drop(canvas);
+    Object.defineProperty(fallbackDrop, 'clientX', { value: 1600 });
+    Object.defineProperty(fallbackDrop, 'dataTransfer', {
+      value: {
+        getData: (mime: string) => (mime === 'text/plain' ? 'media:speaker' : ''),
+      },
+    });
+    fireEvent(canvas, fallbackDrop);
+
+    expect(onDropMedia).toHaveBeenCalledTimes(2);
+    expect(onDropMedia).toHaveBeenLastCalledWith('speaker', 4, 0);
   });
 });

@@ -1,6 +1,7 @@
 import type { ComponentType } from '@video-editor/schema';
 
 export const COMPONENT_DRAG_MIME = 'application/x-video-component';
+export const MEDIA_DRAG_MIME = 'application/x-video-editor-media';
 
 export interface WordTiming {
   readonly wordIndex: number;
