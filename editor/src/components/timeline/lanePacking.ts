@@ -85,6 +85,15 @@ export function packItemsIntoLanes(blocks: readonly TimelineItemBlock[]): Packed
   };
 }
 
+export interface PackedFootageSegment extends FootageSegment {
+  readonly lane: number;
+}
+
+export interface PackedFootageResult {
+  readonly segments: PackedFootageSegment[];
+  readonly laneCount: number;
+}
+
 /** Collect footage segments across all scenes (supports single cut or cut array). */
 export function collectFootageSegments(content: VideoContent): FootageSegment[] {
   const duration = Math.max(0.1, content.meta.duration);
@@ -98,8 +107,9 @@ export function collectFootageSegments(content: VideoContent): FootageSegment[] 
 
     cuts.forEach((cut, cutIdx) => {
       const start = cut.at ?? scene.from;
-      const nextCut = cuts[cutIdx + 1];
-      const end = Math.max(start + 0.1, nextCut?.at ?? sceneEnd);
+      const nextLater = cuts.slice(cutIdx + 1).find((c) => (c.at ?? scene.from) > start + 1e-6);
+      const rawEnd = nextLater?.at ?? sceneEnd;
+      const end = Math.max(start + 0.5, rawEnd);
       const entry = mediaMap[cut.media];
       segments.push({
         sceneIdx,
@@ -115,6 +125,46 @@ export function collectFootageSegments(content: VideoContent): FootageSegment[] 
   });
 
   return segments;
+}
+
+/**
+ * Pack overlapping footage cuts (e.g. two cuts with the same `at`) into distinct visual lanes
+ * so every cut stays visible, clickable, and draggable without hiding behind another cut.
+ */
+export function packFootageIntoLanes(segments: readonly FootageSegment[]): PackedFootageResult {
+  if (segments.length === 0) {
+    return { segments: [], laneCount: 1 };
+  }
+
+  const sorted = [...segments].sort((a, b) => {
+    if (a.start !== b.start) return a.start - b.start;
+    if (a.sceneIdx !== b.sceneIdx) return a.sceneIdx - b.sceneIdx;
+    return a.cutIdx - b.cutIdx;
+  });
+
+  const laneEnds: number[] = [];
+  const packed: PackedFootageSegment[] = [];
+
+  for (const seg of sorted) {
+    let assignedLane = -1;
+    for (let i = 0; i < laneEnds.length; i++) {
+      if (laneEnds[i]! <= seg.start + 1e-6) {
+        assignedLane = i;
+        laneEnds[i] = seg.end;
+        break;
+      }
+    }
+    if (assignedLane === -1) {
+      assignedLane = laneEnds.length;
+      laneEnds.push(seg.end);
+    }
+    packed.push({ ...seg, lane: assignedLane });
+  }
+
+  return {
+    segments: packed,
+    laneCount: Math.max(1, laneEnds.length),
+  };
 }
 
 /** Collect mediaBox and assembly keyframes across all scenes. */

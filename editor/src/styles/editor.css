@@ -816,7 +816,7 @@ body,
 .ed-footage-block {
   position: absolute;
   top: 2px;
-  bottom: 2px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -827,9 +827,28 @@ body,
   color: var(--ed-text);
   font: inherit;
   font-size: 11px;
-  cursor: pointer;
+  cursor: grab;
+  user-select: none;
   overflow: hidden;
   white-space: nowrap;
+  z-index: 2;
+}
+
+.ed-footage-block:hover {
+  border-color: var(--ed-accent);
+}
+
+.ed-footage-block.is-selected {
+  outline: 2px solid var(--ed-accent);
+  border-color: var(--ed-accent);
+  z-index: 4;
+}
+
+.ed-footage-block:active,
+.ed-footage-block.is-dragging {
+  cursor: grabbing;
+  opacity: 0.9;
+  z-index: 6;
 }
 
 .ed-footage-thumb {
