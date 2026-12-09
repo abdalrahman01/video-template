@@ -8,7 +8,6 @@ import {
   type TransitionType,
   type ValidationIssue,
   type VideoContent,
-  type WordTimingEntry,
 } from '@video-editor/schema';
 import {
   connectClipSync,
@@ -109,23 +108,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   const [conflictAlert, setConflictAlert] = useState<string | null>(null);
   const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [loadedWords, setLoadedWords] = useState<WordTimingEntry[]>([]);
   const [loadedWaveformPeaks, setLoadedWaveformPeaks] = useState<number[] | undefined>(undefined);
-
-  const effectiveWords: readonly WordTimingEntry[] =
-    words.length > 0
-      ? words.map((w) => ({ text: w.text, start: w.start, end: w.end }))
-      : loadedWords;
-  const timelineWords: readonly WordTiming[] = useMemo(
-    () =>
-      effectiveWords.map((w, wordIndex) => ({
-        wordIndex,
-        text: w.text,
-        start: w.start,
-        end: w.end,
-      })),
-    [effectiveWords],
-  );
   const effectiveWaveformPeaks = waveformPeaks ?? loadedWaveformPeaks;
 
   const connRef = useRef<SyncConnection | null>(null);
@@ -175,21 +158,6 @@ export const EditorApp: React.FC<EditorAppProps> = ({
       })
       .catch(() => {
         // Handled by connection badge
-      });
-
-    // Load words transcript (content/<clip>.words.json)
-    void fetch(`/api/clips/${encodeURIComponent(clip)}/words`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { exists?: boolean; document?: { words?: WordTimingEntry[] } | null } | null) => {
-        if (!active) return;
-        if (data?.exists && Array.isArray(data.document?.words)) {
-          setLoadedWords(data.document.words);
-        } else {
-          setLoadedWords([]);
-        }
-      })
-      .catch(() => {
-        if (active) setLoadedWords([]);
       });
 
     const handleWsMessage = (msg: ServerWsMessage) => {
@@ -473,24 +441,6 @@ export const EditorApp: React.FC<EditorAppProps> = ({
   const duration = content?.meta.duration ?? 20;
   const activeSceneTransition = content?.scenes[activeSceneIdx]?.transitionIn;
 
-  const handleSaveWords = useCallback(
-    async (nextWords: WordTimingEntry[]) => {
-      setLoadedWords(nextWords);
-      if (offline) return;
-      const res = await fetch(`/api/clips/${encodeURIComponent(clip)}/words`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          document: { version: 1, language: 'ar', words: nextWords },
-        }),
-      });
-      if (!res.ok) {
-        throw new Error('تعذّر حفظ ملف الكلمات على الخادم المحلي');
-      }
-    },
-    [clip, offline],
-  );
-
   const handleMediaUploaded = useCallback(() => {
     if (offline) return;
     void fetchClipDocument(clip)
@@ -705,19 +655,10 @@ export const EditorApp: React.FC<EditorAppProps> = ({
           offline={offline}
           mediaMap={content?.media ?? {}}
           activeSceneTransition={activeSceneTransition}
-          words={effectiveWords}
-          playheadTime={playheadTime}
-          selectedWord={activeSelectedWord}
           onAddComponent={handleAddComponent}
           onSelectTransition={handleSelectTransition}
           onMediaUploaded={handleMediaUploaded}
           onWaveformReady={handleWaveformReady}
-          onSelectWord={setActiveSelectedWord}
-          onSeek={(t) => {
-            setIsPlaying(false);
-            setPlayheadTime(t);
-          }}
-          onSaveWords={handleSaveWords}
         />
 
         <StagePreview
@@ -759,7 +700,7 @@ export const EditorApp: React.FC<EditorAppProps> = ({
         content={content}
         playheadTime={playheadTime}
         selection={selection}
-        words={timelineWords}
+        words={words}
         waveformPeaks={effectiveWaveformPeaks}
         selectedWord={activeSelectedWord}
         onSelect={handleSelect}
