@@ -22,6 +22,8 @@ export interface EngineIframeHandle {
   seek?: (t: number) => Promise<void> | void;
   play?: () => void;
   pause?: () => void;
+  setMuted?: (muted: boolean) => void;
+  isMuted?: () => boolean;
   time?: () => number;
   duration?: number;
   boundsOf?: (itemId: string) => EngineItemBounds | null;
@@ -77,7 +79,11 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
   const [fitScale, setFitScale] = useState(0.35);
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [showSafeZones, setShowSafeZones] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
   const [boundsVersion, setBoundsVersion] = useState(0);
+  const gestureActionRef = useRef<'play' | 'pause' | null>(null);
+  const isMutedRef = useRef(false);
+  isMutedRef.current = isMuted;
 
   const stageSize = STAGE_SIZES[aspectRatio];
   const effectiveScale = zoom === 'fit' ? fitScale : zoom * 0.45;
@@ -127,31 +133,44 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
     if (!iframeLoaded || !content) return;
     const api = getVideoApi();
     if (api?.load) {
-      void Promise.resolve(api.load(content)).then(() =>
-        Promise.resolve(api.seek?.(playheadTime)).then(() => {
+      void Promise.resolve(api.load(content)).then(() => {
+        api.setMuted?.(isMutedRef.current);
+        return Promise.resolve(api.seek?.(playheadTime)).then(() => {
           setBoundsVersion((v) => v + 1);
-        }),
-      );
+        });
+      });
     }
   }, [iframeLoaded, revision, content, getVideoApi]);
 
+  // Sync mute state to iframe engine whenever iframe loads or mute toggles
+  useEffect(() => {
+    if (!iframeLoaded && engineApiOverride === undefined) return;
+    const api = getVideoApi();
+    api?.setMuted?.(isMuted);
+  }, [iframeLoaded, isMuted, engineApiOverride, getVideoApi]);
+
   // Seek engine when playheadTime changes externally (while paused)
   useEffect(() => {
-    if (!iframeLoaded || isPlaying) return;
+    if ((!iframeLoaded && engineApiOverride === undefined) || isPlaying) return;
     const api = getVideoApi();
     if (api?.seek) {
       void Promise.resolve(api.seek(playheadTime)).then(() => {
         setBoundsVersion((v) => v + 1);
       });
     }
-  }, [iframeLoaded, playheadTime, isPlaying, getVideoApi]);
+  }, [iframeLoaded, engineApiOverride, playheadTime, isPlaying, getVideoApi]);
 
   // Play/pause engine and poll time while playing
   useEffect(() => {
-    if (!iframeLoaded) return;
+    if (!iframeLoaded && engineApiOverride === undefined) return;
     const api = getVideoApi();
     if (isPlaying) {
-      api?.play?.();
+      if (gestureActionRef.current === 'play') {
+        gestureActionRef.current = null;
+      } else {
+        api?.setMuted?.(isMutedRef.current);
+        api?.play?.();
+      }
       let rafId = 0;
       const tick = () => {
         const t = api?.time?.();
@@ -163,9 +182,44 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
       rafId = window.requestAnimationFrame(tick);
       return () => window.cancelAnimationFrame(rafId);
     }
-    api?.pause?.();
+    if (gestureActionRef.current === 'pause') {
+      gestureActionRef.current = null;
+    } else {
+      api?.pause?.();
+    }
     return undefined;
-  }, [iframeLoaded, isPlaying, onTimeSync, getVideoApi]);
+  }, [iframeLoaded, engineApiOverride, isPlaying, onTimeSync, getVideoApi]);
+
+  const handleTogglePlay = useCallback(() => {
+    const api = getVideoApi();
+    if (!isPlaying) {
+      gestureActionRef.current = 'play';
+      api?.setMuted?.(isMuted);
+      api?.play?.();
+    } else {
+      gestureActionRef.current = 'pause';
+      api?.pause?.();
+    }
+    onTogglePlay();
+  }, [getVideoApi, isPlaying, isMuted, onTogglePlay]);
+
+  const handleToggleMute = useCallback(() => {
+    setIsMuted((prev) => {
+      const next = !prev;
+      const api = getVideoApi();
+      api?.setMuted?.(next);
+      return next;
+    });
+  }, [getVideoApi]);
+
+  const handleSeek = useCallback(
+    (nextTime: number) => {
+      const api = getVideoApi();
+      void Promise.resolve(api?.seek?.(nextTime));
+      onSeek(nextTime);
+    },
+    [getVideoApi, onSeek],
+  );
 
   const embedSrc = `/embed/${encodeURIComponent(clip)}?theme=${encodeURIComponent(theme)}`;
   const scaledW = Math.round(stageSize.width * effectiveScale);
@@ -184,6 +238,7 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
             key={`${clip}:${theme}`}
             ref={iframeRef}
             src={embedSrc}
+            allow="autoplay"
             title={`معاينة المقطع ${clip}`}
             className="ed-stage-iframe"
             style={{
@@ -222,16 +277,26 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
           <button
             type="button"
             className="ed-btn ed-btn-primary"
-            onClick={onTogglePlay}
+            onClick={handleTogglePlay}
             aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
           >
             {isPlaying ? '⏸ إيقاف' : '▶ تشغيل'}
           </button>
           <button
             type="button"
+            className={`ed-btn ed-btn-subtle${isMuted ? ' is-active' : ''}`}
+            aria-pressed={isMuted}
+            aria-label={isMuted ? 'إلغاء كتم الصوت' : 'كتم الصوت'}
+            title={isMuted ? 'إلغاء كتم الصوت' : 'كتم الصوت'}
+            onClick={handleToggleMute}
+          >
+            {isMuted ? '🔇' : '🔊'}
+          </button>
+          <button
+            type="button"
             className="ed-btn ed-btn-subtle"
             title="رجوع 0.1 ثانية"
-            onClick={() => onSeek(Math.max(0, Number((playheadTime - 0.1).toFixed(2))))}
+            onClick={() => handleSeek(Math.max(0, Number((playheadTime - 0.1).toFixed(2))))}
           >
             −0.1ث
           </button>
@@ -239,7 +304,7 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
             type="button"
             className="ed-btn ed-btn-subtle"
             title="تقديم 0.1 ثانية"
-            onClick={() => onSeek(Math.min(duration, Number((playheadTime + 0.1).toFixed(2))))}
+            onClick={() => handleSeek(Math.min(duration, Number((playheadTime + 0.1).toFixed(2))))}
           >
             +0.1ث
           </button>
@@ -262,7 +327,7 @@ export const StagePreview: React.FC<StagePreviewProps> = ({
           max={Math.max(0.1, duration)}
           step={0.05}
           value={Math.min(playheadTime, duration)}
-          onChange={(e) => onSeek(Number(e.target.value))}
+          onChange={(e) => handleSeek(Number(e.target.value))}
         />
 
         <span className="ed-timecode" dir="ltr">
