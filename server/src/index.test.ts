@@ -34,11 +34,11 @@ async function createTempProjectFixture(): Promise<{
   const sampleDst = path.join(root, 'content', 'sample.json');
   await fsp.copyFile(sampleSrc, sampleDst);
 
-  // Symlink read-only project asset directories so /embed and /assets work cleanly
+  // Copy read-only project asset directories so /embed and /assets pass strict realpath containment
   for (const dir of ['themes', 'engine', 'components', 'vendor']) {
     const target = path.join(REPO_ROOT, dir);
     if (fs.existsSync(target)) {
-      await fsp.symlink(target, path.join(root, dir), 'dir');
+      await fsp.cp(target, path.join(root, dir), { recursive: true });
     }
   }
 

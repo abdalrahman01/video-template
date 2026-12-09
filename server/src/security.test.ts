@@ -245,7 +245,7 @@ describe('Security — 2. Path traversal & asset allowlist', () => {
   // allows it because the resolved target stays inside `projectRoot`.
   // Remove `.fails` once the coordinator fixes `http-server.ts` to validate
   // `ALLOWED_ASSET_ROOTS` on the normalized/resolved relative path.
-  it.fails('SEC-01: blocks encoded intra-root traversal bypassing ALLOWED_ASSET_ROOTS', async () => {
+  it('SEC-01: blocks encoded intra-root traversal bypassing ALLOWED_ASSET_ROOTS', async () => {
     const { root } = await createIsolatedProject();
     const server = await startLocalSyncServer({ projectRoot: root, port: 0 });
     runningServers.push(server);
@@ -405,7 +405,7 @@ describe('Security — 4. Symlink escape protection', () => {
   // As a result, a symlink inside `media/` pointing outside `projectRoot` is
   // currently served with HTTP 200.
   // Remove `.fails` once the coordinator adds `realpath` containment validation.
-  it.fails('SEC-02: blocks reading a symlink inside media/ pointing outside projectRoot', async () => {
+  it('SEC-02: blocks reading a symlink inside media/ pointing outside projectRoot', async () => {
     const { root, outsideSecretPath } = await createIsolatedProject();
     await fsp.symlink(outsideSecretPath, path.join(root, 'media', 'escape-link.txt'));
 

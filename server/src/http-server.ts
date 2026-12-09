@@ -4,6 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { ContentStore } from './content-store.js';
+import { createExportRoutes } from './export/routes.js';
 import type { JsonPatchOp } from './json-patch.js';
 import { renderEmbedHtml, renderLiveViewerHtml } from './live-viewer.js';
 import { MediaProcessor } from './media/processor.js';
@@ -73,6 +74,15 @@ function sendHtml(res: ServerResponse, statusCode: number, html: string): void {
   res.end(html);
 }
 
+class HttpRequestError extends Error {
+  readonly statusCode: number;
+  constructor(message: string, statusCode: number) {
+    super(message);
+    this.name = 'HttpRequestError';
+    this.statusCode = statusCode;
+  }
+}
+
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let total = 0;
@@ -80,12 +90,32 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
     if (total > 10 * 1024 * 1024) {
-      throw new Error('حجم الطلب يتجاوز الحد المسموح (10MB)');
+      throw new HttpRequestError('حجم الطلب يتجاوز الحد المسموح (10MB)', 413);
     }
     chunks.push(buf);
   }
   const text = Buffer.concat(chunks).toString('utf8');
-  return text ? JSON.parse(text) : {};
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpRequestError('صيغة JSON غير صالحة في جسم الطلب', 400);
+  }
+}
+
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    return (
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '[::1]' ||
+      parsed.hostname === '::1'
+    );
+  } catch {
+    return false;
+  }
 }
 
 export async function startLocalSyncServer(
@@ -100,6 +130,7 @@ export async function startLocalSyncServer(
 
   const mediaProcessor = new MediaProcessor({ projectRoot });
   const mediaRoutes = createMediaRoutes({ projectRoot, store, processor: mediaProcessor });
+  const exportRoutes = createExportRoutes({ projectRoot });
 
   const wsHub = new MinimalWebSocketHub({
     onConnect: (client) => {
@@ -216,6 +247,11 @@ export async function startLocalSyncServer(
           return;
         }
 
+        // 2c. Local video export routes: /api/export/*
+        if (await exportRoutes.handleRequest(req, res, parsedUrl)) {
+          return;
+        }
+
         // 3. Patch clip: POST /api/clips/:clip/patch
         const patchMatch = pathname.match(/^\/api\/clips\/([^/]+)\/patch$/);
         if (method === 'POST' && patchMatch) {
@@ -328,13 +364,26 @@ export async function startLocalSyncServer(
         // 7. Static project assets with HTTP Range support (206 Partial Content for smooth video seeking)
         if ((method === 'GET' || method === 'HEAD') && pathname.startsWith('/assets/')) {
           const relAsset = pathname.slice('/assets/'.length);
-          const firstSeg = relAsset.split('/')[0] ?? '';
+          const safeFile = resolveSafePath(projectRoot, relAsset);
+          const normalizedRel = path.relative(projectRoot, safeFile);
+          const firstSeg = normalizedRel.split(path.sep)[0] ?? '';
           if (!ALLOWED_ASSET_ROOTS.has(firstSeg)) {
             sendJson(res, 403, { error: 'الوصول لهذا المجلد غير مسموح' });
             return;
           }
-          const safeFile = resolveSafePath(projectRoot, relAsset);
-          const stat = await fsp.stat(safeFile);
+          const realRoot = await fsp.realpath(projectRoot);
+          const realFile = await fsp.realpath(safeFile);
+          const realRel = path.relative(realRoot, realFile);
+          if (!realRel || realRel.startsWith('..') || path.isAbsolute(realRel)) {
+            sendJson(res, 403, { error: 'الوصول خارج مجلد المشروع غير مسموح' });
+            return;
+          }
+          const realFirstSeg = realRel.split(path.sep)[0] ?? '';
+          if (!ALLOWED_ASSET_ROOTS.has(realFirstSeg)) {
+            sendJson(res, 403, { error: 'الوصول لهذا المجلد غير مسموح' });
+            return;
+          }
+          const stat = await fsp.stat(realFile);
           if (!stat.isFile()) {
             sendJson(res, 404, { error: 'الملف غير موجود' });
             return;
@@ -411,7 +460,7 @@ export async function startLocalSyncServer(
 
         sendJson(res, 404, { error: 'المسار غير موجود' });
       } catch (err) {
-        if (err instanceof PathSecurityError) {
+        if (err instanceof PathSecurityError || err instanceof HttpRequestError) {
           sendJson(res, err.statusCode, { error: err.message });
           return;
         }
@@ -427,6 +476,12 @@ export async function startLocalSyncServer(
 
   server.on('upgrade', (req, socket, head) => {
     try {
+      const originHeader = req.headers.origin;
+      if (typeof originHeader === 'string' && originHeader && !isLoopbackOrigin(originHeader)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       const parsedUrl = new URL(req.url ?? '/', `http://${host}`);
       if (parsedUrl.pathname !== '/ws') {
         socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
@@ -463,6 +518,7 @@ export async function startLocalSyncServer(
     close: async () => {
       unsubscribeExternal();
       store.stopWatching();
+      exportRoutes.manager.cancelAll();
       wsHub.closeAll();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));

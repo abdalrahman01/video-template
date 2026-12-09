@@ -631,8 +631,8 @@ iframe#engineFrame {
       if (!src || typeof src !== 'string') return '';
       const trimmed = src.trim();
       if (!trimmed) return '';
-      if (/^(?:\/|https?:\/\/|data:|blob:)/i.test(trimmed)) return trimmed;
-      const clean = trimmed.replace(/^\.\/+/, '').replace(/\\/g, '/');
+      if (/^(?:\\/|https?:\\/\\/|data:|blob:)/i.test(trimmed)) return trimmed;
+      const clean = trimmed.replace(/^\\.\\/+/, '').replace(/\\\\/g, '/');
       return '/assets/' + clean.split('/').filter(Boolean).map(encodeSegment).join('/');
     }
 
