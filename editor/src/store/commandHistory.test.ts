@@ -9,6 +9,7 @@ import type { JsonPatchOp } from '../api/syncClient.js';
 import { createDefaultItem, createUniqueItemId } from '../utils/itemFactory.js';
 import {
   CLIPBOARD_FORMAT,
+  FOOTAGE_CLIPBOARD_FORMAT,
   applyJsonPatch,
   applyLocalPatch,
   createEditorStore,
@@ -18,6 +19,7 @@ import {
   getSceneBounds,
   handleEditorKeyDown,
   parseClipboardPayload,
+  parseFootageClipboardPayload,
   serializeItemsForClipboard,
   useEditorStore,
   type EditorStore,
@@ -537,6 +539,163 @@ describe('Gate 2 Verification — 200 randomized commands + 200 undo + 200 redo'
     expect(store.getState().undoStack.length).toBe(TARGET_COMMANDS);
     expect(store.getState().redoStack.length).toBe(0);
     expect(store.redo()).toBeNull();
+    expect(store.getState().content).toEqual(finalSnapshot);
+  });
+});
+
+describe('FB-006 — Timeline multi-select and cut/copy/paste for footage & items', () => {
+  it('supports additive multi-select for footage cuts, cut/paste at playhead with relative offsets, and undo/redo', () => {
+    const doc = loadSampleFixture();
+    const mediaKeys = Object.keys(doc.media ?? {});
+    const firstMedia = mediaKeys[0]!;
+    const secondMedia = mediaKeys[1] ?? firstMedia;
+
+    // Configure scene 0 with 3 distinct footage cuts and scene 1 with 1 cut
+    doc.scenes[0]!.footage = [
+      { media: firstMedia, at: 0, offset: 0 },
+      { media: secondMedia, at: 2.0, offset: 1.0 },
+      { media: firstMedia, at: 4.5, offset: 3.0 },
+    ];
+    doc.scenes[1]!.footage = { media: firstMedia, at: 6.533, offset: 6.533 };
+    expect(validateContent(doc).ok).toBe(true);
+
+    const snapshot = structuredClone(doc);
+    const store = createEditorStore({ content: doc });
+
+    // Single footage selection
+    store.setFootageSelection({ sceneIdx: 0, cutIdx: 0 });
+    expect(store.getState().selectedFootage).toEqual([{ sceneIdx: 0, cutIdx: 0 }]);
+    expect(store.getState().selectedItems).toEqual([]);
+    expect(store.getState().selection).toEqual({ kind: 'scene', sceneIdx: 0 });
+
+    // Additive Shift+Click selection adds second footage cut
+    store.setFootageSelection({ sceneIdx: 0, cutIdx: 2 }, { additive: true });
+    expect(store.getState().selectedFootage).toEqual([
+      { sceneIdx: 0, cutIdx: 0 },
+      { sceneIdx: 0, cutIdx: 2 },
+    ]);
+
+    // Toggle off and re-add with additive: true
+    store.setFootageSelection({ sceneIdx: 0, cutIdx: 2 }, { additive: true });
+    expect(store.getState().selectedFootage).toEqual([{ sceneIdx: 0, cutIdx: 0 }]);
+    store.setFootageSelection({ sceneIdx: 0, cutIdx: 2 }, { additive: true });
+    expect(store.getState().selectedFootage).toHaveLength(2);
+
+    // Selecting an item clears footage selection cleanly
+    store.setSelection({ kind: 'item', sceneIdx: 0, itemIdx: 0 }, { additive: true });
+    expect(store.getState().selectedFootage).toEqual([]);
+    expect(store.getState().selectedItems).toHaveLength(1);
+
+    // Re-select the two footage cuts (clears item selection)
+    store.setFootageSelection({ sceneIdx: 0, cutIdx: 0 });
+    store.setFootageSelection({ sceneIdx: 0, cutIdx: 2 }, { additive: true });
+    expect(store.getState().selectedItems).toEqual([]);
+
+    // Copy stores footage payload with relative timing (0s and 4.5s)
+    const copied = store.copySelected();
+    expect(copied).not.toBeNull();
+    const parsedClip = parseFootageClipboardPayload(copied);
+    expect(parsedClip).not.toBeNull();
+    expect(parsedClip!.kind).toBe('footage');
+    expect(parsedClip!.format).toBe(FOOTAGE_CLIPBOARD_FORMAT);
+    expect(parsedClip!.cuts).toHaveLength(2);
+    expect(parsedClip!.cuts[0]!.relAt).toBe(0);
+    expect(parsedClip!.cuts[1]!.relAt).toBe(4.5);
+
+    // Cut removes both selected footage cuts in one undoable patch
+    const cutRes = store.cutSelected();
+    expect(cutRes).not.toBeNull();
+    expect(store.getState().selectedFootage).toEqual([]);
+    const afterCutScene0 = store.getState().content!.scenes[0]!.footage;
+    expect(Array.isArray(afterCutScene0)).toBe(true);
+    expect(afterCutScene0).toHaveLength(1);
+    expect((afterCutScene0 as Array<{ at?: number }>)[0]!.at).toBe(2.0);
+    expect(validateContent(store.getState().content).ok).toBe(true);
+
+    // Paste at playhead 10.0s (inside scene 1: 6.533..21.0) preserving relative spacing & sorting
+    const pasteRes = store.pasteAt(10.0);
+    expect(pasteRes).not.toBeNull();
+    const afterPasteScene1 = store.getState().content!.scenes[1]!.footage;
+    expect(Array.isArray(afterPasteScene1)).toBe(true);
+    expect(afterPasteScene1).toHaveLength(3);
+    const cutsScene1 = afterPasteScene1 as Array<{ media: string; at?: number; offset?: number }>;
+    expect(cutsScene1[0]!.at).toBeCloseTo(6.533, 3);
+    expect(cutsScene1[1]!.at).toBeCloseTo(10.0, 3);
+    expect(cutsScene1[2]!.at).toBeCloseTo(14.5, 3);
+    expect(cutsScene1[2]!.offset).toBe(3.0);
+    expect(store.getState().selectedFootage).toEqual([
+      { sceneIdx: 1, cutIdx: 1 },
+      { sceneIdx: 1, cutIdx: 2 },
+    ]);
+    expect(validateContent(store.getState().content).ok).toBe(true);
+
+    const afterPasteSnapshot = structuredClone(store.getState().content!);
+
+    // Undo paste + undo cut restores exact original document
+    expect(store.undo()).not.toBeNull();
+    expect(store.undo()).not.toBeNull();
+    expect(store.getState().content).toEqual(snapshot);
+
+    // Redo cut + redo paste restores exact pasted state
+    expect(store.redo()).not.toBeNull();
+    expect(store.redo()).not.toBeNull();
+    expect(store.getState().content).toEqual(afterPasteSnapshot);
+  });
+
+  it('removes footage field completely when all cuts in a scene are deleted/cut and restores on undo', () => {
+    const doc = loadSampleFixture();
+    const firstMedia = Object.keys(doc.media ?? {})[0]!;
+    doc.scenes[1]!.footage = { media: firstMedia, offset: 5 };
+    const snapshot = structuredClone(doc);
+
+    const store = createEditorStore({ content: doc });
+    store.setFootageSelection({ sceneIdx: 1, cutIdx: 0 });
+    const delRes = store.deleteSelected();
+    expect(delRes).not.toBeNull();
+    expect(store.getState().content!.scenes[1]!.footage).toBeUndefined();
+    expect(validateContent(store.getState().content).ok).toBe(true);
+
+    expect(store.undo()).not.toBeNull();
+    expect(store.getState().content).toEqual(snapshot);
+
+    expect(store.redo()).not.toBeNull();
+    expect(store.getState().content!.scenes[1]!.footage).toBeUndefined();
+  });
+
+  it('cuts and pastes multi-selected items via additive Shift selection with undo/redo round-trip', () => {
+    const doc = loadSampleFixture();
+    const snapshot = structuredClone(doc);
+    const store = createEditorStore({ content: doc });
+
+    store.setSelection({ kind: 'item', sceneIdx: 0, itemIdx: 0 });
+    store.setSelection({ kind: 'item', sceneIdx: 0, itemIdx: 2 }, { additive: true });
+    expect(store.getState().selectedItems).toHaveLength(2);
+
+    const origScene0Len = doc.scenes[0]!.items!.length;
+    const origScene1Len = doc.scenes[1]!.items!.length;
+
+    const cutRes = store.cutSelected();
+    expect(cutRes).not.toBeNull();
+    expect(store.getState().content!.scenes[0]!.items!).toHaveLength(origScene0Len - 2);
+
+    const pasteRes = store.pasteAt(11.0);
+    expect(pasteRes).not.toBeNull();
+    const scene1Items = store.getState().content!.scenes[1]!.items!;
+    expect(scene1Items).toHaveLength(origScene1Len + 2);
+    expect(scene1Items[origScene1Len]!.at).toBeCloseTo(11.0, 2);
+    expect(scene1Items[origScene1Len + 1]!.at).toBeCloseTo(11.0 + (2.92 - 0.067), 2);
+    expect(validateContent(store.getState().content).ok).toBe(true);
+
+    const finalSnapshot = structuredClone(store.getState().content!);
+
+    // Undo paste & undo cut -> exact original
+    store.undo();
+    store.undo();
+    expect(store.getState().content).toEqual(snapshot);
+
+    // Redo cut & redo paste -> exact final
+    store.redo();
+    store.redo();
     expect(store.getState().content).toEqual(finalSnapshot);
   });
 });
