@@ -6,7 +6,9 @@ import type { JsonPatchOp } from '../api/syncClient.js';
 import { EditorApp } from '../App.js';
 import { TimelineDock, type WordTiming } from './TimelineDock.js';
 import {
+  collectFootageSegments,
   collectTimelineItems,
+  packFootageIntoLanes,
   packItemsIntoLanes,
 } from './timeline/lanePacking.js';
 import { COMPONENT_DRAG_MIME, MEDIA_DRAG_MIME } from './timeline/types.js';
@@ -517,5 +519,96 @@ describe('Phase 2 Step 5 — Multi-track Timeline (TimelineDock)', () => {
 
     expect(onDropMedia).toHaveBeenCalledTimes(2);
     expect(onDropMedia).toHaveBeenLastCalledWith('speaker', 4, 0);
+  });
+
+  it('FB-004: clicking a footage cut selects it visually without seeking, and dragging updates `at` with sorted JSON Patch', () => {
+    const content = makeMultiTrackContent();
+    const onSelect = vi.fn();
+    const onSeek = vi.fn();
+    const onPatch = vi.fn<(ops: JsonPatchOp[]) => void>();
+
+    render(
+      <TimelineDock
+        content={content}
+        playheadTime={3}
+        selection={{ kind: 'none' }}
+        words={[]}
+        initialPxPerSecond={100}
+        onSelect={onSelect}
+        onSeek={onSeek}
+        onPatch={onPatch}
+      />,
+    );
+
+    // Disable snapping for exact pixel-to-seconds verification (100 px/s)
+    fireEvent.click(screen.getByRole('button', { name: /التصاق/ }));
+
+    // 1. Click second footage cut in scene 0 (broll @ 6s) -> highlights with is-selected, selects scene 0, does not seek
+    const brollCut = screen.getByTestId('timeline-footage-0-1');
+    fireEvent.click(brollCut);
+    expect(brollCut.classList.contains('is-selected')).toBe(true);
+    expect(onSelect).toHaveBeenCalledWith({ kind: 'scene', sceneIdx: 0 });
+    expect(onSeek).not.toHaveBeenCalled();
+
+    // 2. Drag broll cut (at: 6) rightward (+250px in RTL => -2.5s => at: 3.5s)
+    fireEvent.pointerDown(brollCut, { clientX: 400 });
+    fireEvent.pointerMove(window, { clientX: 650 });
+    fireEvent.pointerUp(window, { clientX: 650 });
+
+    expect(onPatch).toHaveBeenCalledTimes(1);
+    expect(onPatch).toHaveBeenCalledWith([
+      {
+        op: 'replace',
+        path: '/scenes/0/footage',
+        value: [
+          { media: 'speaker', at: 0, offset: 0 },
+          { media: 'broll', at: 3.5, offset: 1.5 },
+        ],
+      },
+    ]);
+
+    // 3. Drag single-object footage in scene 1 (from: 10, to: 20) leftward (-200px in RTL => +2.0s => at: 12.0s)
+    const scene1Cut = screen.getByTestId('timeline-footage-1-0');
+    fireEvent.pointerDown(scene1Cut, { clientX: 600 });
+    fireEvent.pointerMove(window, { clientX: 400 });
+    fireEvent.pointerUp(window, { clientX: 400 });
+
+    expect(onPatch).toHaveBeenLastCalledWith([
+      {
+        op: 'replace',
+        path: '/scenes/1/footage',
+        value: { media: 'speaker', offset: 10, at: 12 },
+      },
+    ]);
+  });
+
+  it('FB-004: packs overlapping footage cuts with the same `at` into distinct clickable lanes', () => {
+    const content = makeMultiTrackContent();
+    content.scenes[0]!.footage = [
+      { media: 'speaker', at: 0, offset: 0 },
+      { media: 'broll', at: 0, offset: 0 },
+    ];
+
+    const packed = packFootageIntoLanes(collectFootageSegments(content));
+    expect(packed.laneCount).toBe(2);
+
+    render(
+      <TimelineDock
+        content={content}
+        playheadTime={0}
+        selection={{ kind: 'none' }}
+        words={[]}
+        initialPxPerSecond={100}
+        onSelect={vi.fn()}
+        onSeek={vi.fn()}
+      />,
+    );
+
+    const cut0 = screen.getByTestId('timeline-footage-0-0');
+    const cut1 = screen.getByTestId('timeline-footage-0-1');
+    expect(cut0.getAttribute('data-lane')).toBe('0');
+    expect(cut1.getAttribute('data-lane')).toBe('1');
+    expect(parseFloat(cut0.style.width)).toBeGreaterThanOrEqual(50);
+    expect(parseFloat(cut1.style.width)).toBeGreaterThanOrEqual(50);
   });
 });

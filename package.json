@@ -13,13 +13,15 @@
     "editor"
   ],
   "scripts": {
+    "start": "node scripts/start-editor.mjs",
     "build": "npm run build --workspace=@video-editor/schema && npm run build --workspace=@video-editor/server && npm run build --workspace=@video-editor/editor",
     "dev:viewer": "npm run build --workspace=@video-editor/schema && npm run build --workspace=@video-editor/server && node server/dist/cli.js",
     "dev:editor": "npm run dev --workspace=@video-editor/editor",
     "pretest": "npm run build --workspace=@video-editor/schema",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint schema server editor",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "node --test tests/e2e/launcher.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",

@@ -334,19 +334,38 @@ E.registerItem = (rec) => {
     E.itemOrder.push(rec.id);
   }
 };
+function encodePathSegment(seg) {
+  try {
+    return encodeURIComponent(decodeURIComponent(seg));
+  } catch {
+    return encodeURIComponent(seg);
+  }
+}
+
+function toAssetUrl(src) {
+  if (!src || typeof src !== 'string') return '';
+  const trimmed = src.trim();
+  if (!trimmed) return '';
+  if (/^(?:\/|https?:\/\/|data:|blob:|file:)/i.test(trimmed)) return trimmed;
+  const isHttp = typeof location !== 'undefined' && (location.protocol === 'http:' || location.protocol === 'https:');
+  if (!isHttp) return trimmed;
+  const clean = trimmed.replace(/^\.\/+/, '').replace(/\\/g, '/');
+  return '/assets/' + clean.split('/').filter(Boolean).map(encodePathSegment).join('/');
+}
+
 E.mediaInfo = id => {
   if (!id) return null;
   if (E.media && E.media[id]) return E.media[id];
   if (E.content && E.content.media && E.content.media[id]) {
     const m = E.content.media[id];
     const src = typeof m === 'string' ? m : (m.src || '');
-    return { url: src, label: (typeof m === 'object' && m.label) || src || id };
+    return { url: toAssetUrl(src), label: (typeof m === 'object' && m.label) || src || id };
   }
-  if (/\.(png|jpe?g|svg|webp|mp4|webm|m4a|mp3|wav|ogg|aac|flac)$/i.test(id)) return { url: id, label: id };
+  if (/\.(png|jpe?g|svg|webp|mp4|webm|m4a|mp3|wav|ogg|aac|flac)$/i.test(id)) return { url: toAssetUrl(id), label: id };
   return { missing: true, label: id + ' (missing)' };
 };
 
-let playing = false, clock0 = 0, start0 = 0, audioEl = null, audioTrack = null, audioMuted = false, audioBlocked = false, pendingAudioSeek = null, globalsBound = false, loadSeq = 0;
+let playing = false, clock0 = 0, start0 = 0, audioEl = null, audioTrack = null, audioMuted = false, externalAudio = false, audioBlocked = false, pendingAudioSeek = null, globalsBound = false, loadSeq = 0;
 
 function isExportMode() {
   try {
@@ -395,8 +414,8 @@ function resolveAudioTracks(normalized) {
       const info = E.mediaInfo(rawId);
       if (info && !info.missing && info.url) {
         pushTrack(rawId, info.url, metaOffset);
-      } else if (typeof rawId === 'string' && !rawId.includes(' ') && rawId.includes('/')) {
-        pushTrack('__meta_audio', rawId, metaOffset);
+      } else if (typeof rawId === 'string' && rawId.trim() && (rawId.includes('/') || /\.(m4a|mp3|wav|ogg|aac|flac|mp4|webm)$/i.test(rawId))) {
+        pushTrack('__meta_audio', toAssetUrl(rawId), metaOffset);
       }
     }
   }
@@ -414,7 +433,11 @@ function shouldMuteVideo(c) {
 
 function applyAudioMuteState() {
   if (audioEl) {
-    audioEl.muted = !!audioMuted;
+    audioEl.volume = 1;
+    audioEl.muted = !!(audioMuted || externalAudio);
+    if (externalAudio && !audioEl.paused) {
+      try { audioEl.pause(); } catch {}
+    }
   }
   for (const c of E.videos) {
     if (c.failed) continue;
@@ -459,8 +482,9 @@ function seekAudioTo(t) {
 
 function syncAudioPlayback(t) {
   if (!audioEl || !audioTrack || isExportMode()) return;
-  audioEl.muted = !!audioMuted;
-  if (!playing) {
+  audioEl.volume = 1;
+  audioEl.muted = !!(audioMuted || externalAudio);
+  if (!playing || externalAudio) {
     if (!audioEl.paused) {
       try { audioEl.pause(); } catch {}
     }
@@ -728,6 +752,18 @@ E.isMuted = function () {
   return !!audioMuted;
 };
 
+E.setExternalAudio = function (enabled) {
+  externalAudio = !!enabled;
+  applyAudioMuteState();
+  if (!externalAudio && playing && !isExportMode()) {
+    syncAudioPlayback(E.t || 0);
+  }
+};
+
+E.isExternalAudio = function () {
+  return !!externalAudio;
+};
+
 E.load = function (CONTENT, opts = {}) {
   const mySeq = ++loadSeq;
   const targetT = opts.seekTo != null ? Math.max(0, Number(opts.seekTo) || 0) : (opts.preserveTime ? (E.t || 0) : 0);
@@ -756,7 +792,8 @@ E.load = function (CONTENT, opts = {}) {
   if (audioTrack && !isExportMode()) {
     audioEl = H.el('audio', '', '', document.body);
     audioEl.preload = 'auto';
-    audioEl.muted = !!audioMuted;
+    audioEl.volume = 1;
+    audioEl.muted = !!(audioMuted || externalAudio);
     audioEl.addEventListener('loadedmetadata', () => {
       if (pendingAudioSeek != null && audioEl) {
         const hasDur = Number.isFinite(audioEl.duration) && audioEl.duration > 0;
@@ -765,6 +802,13 @@ E.load = function (CONTENT, opts = {}) {
         pendingAudioSeek = null;
       }
     });
+    const onAudioReady = () => {
+      if (!audioEl || !playing || externalAudio || audioBlocked || isExportMode()) return;
+      seekAudioTo(E.t || 0);
+      if (audioEl.paused) safePlayMedia(audioEl, true);
+    };
+    audioEl.addEventListener('canplay', onAudioReady);
+    audioEl.addEventListener('loadeddata', onAudioReady);
     audioEl.src = audioTrack.url;
   }
 
@@ -805,6 +849,8 @@ E.load = function (CONTENT, opts = {}) {
     pause: () => pause(),
     setMuted: m => E.setMuted(m),
     isMuted: () => E.isMuted(),
+    setExternalAudio: enabled => E.setExternalAudio(enabled),
+    isExternalAudio: () => E.isExternalAudio(),
     time: () => E.t || 0,
   };
   window.__video = api;
@@ -862,11 +908,22 @@ function play() {
   start0 = (E.t || 0) >= E.duration - 0.01 ? 0 : (E.t || 0);
   clock0 = performance.now();
   applyAudioMuteState();
-  if (audioEl && audioTrack) {
+  if (audioEl && audioTrack && !externalAudio) {
+    audioEl.volume = 1;
+    audioEl.muted = !!audioMuted;
     seekAudioTo(start0);
     const target = Math.max(0, (audioTrack.offset || 0) + start0);
     const hasDur = Number.isFinite(audioEl.duration) && audioEl.duration > 0;
     if (!hasDur || target < audioEl.duration - 0.03) {
+      if (audioEl.readyState < 2) {
+        const resumeWhenReady = () => {
+          if (!audioEl || !playing || externalAudio || audioBlocked || isExportMode()) return;
+          seekAudioTo(E.t || start0);
+          if (audioEl.paused) safePlayMedia(audioEl, true);
+        };
+        audioEl.addEventListener('canplay', resumeWhenReady, { once: true });
+        audioEl.addEventListener('loadeddata', resumeWhenReady, { once: true });
+      }
       safePlayMedia(audioEl, true);
     }
   }

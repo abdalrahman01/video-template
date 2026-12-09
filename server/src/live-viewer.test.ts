@@ -24,20 +24,23 @@ afterEach(async () => {
 });
 
 describe('live-viewer — audio controls, embed bridge, and media mapping', () => {
-  it('renders live viewer HTML with mute button, autoplay iframe, Space shortcut, and direct __video playback', async () => {
+  it('renders live viewer HTML with mute button, autoplay iframe, host audio, Space shortcut, and direct __video playback', async () => {
     const html = await renderLiveViewerHtml(REPO_ROOT, ['sample', 'tajruba'], 'sample', 'sham-riyada');
 
     expect(html).toContain('id="muteBtn"');
+    expect(html).toContain('id="hostAudio"');
+    expect(html).toContain('id="audioNotice"');
     expect(html).toContain('aria-label="كتم الصوت"');
     expect(html).toContain('allow="autoplay"');
     expect(html).toContain("event.code !== 'Space'");
     expect(html).toContain('frame.contentWindow.__video');
+    expect(html).toContain('api.setExternalAudio');
     expect(html).toContain('api.setMuted(state.muted)');
     expect(html).toContain('api.play()');
     expect(html).toContain('api.pause()');
   });
 
-  it('renders embed HTML with setMuted postMessage support', async () => {
+  it('renders embed HTML with setMuted and setExternalAudio postMessage support', async () => {
     const sample = JSON.parse(
       await fsp.readFile(path.join(REPO_ROOT, 'content', 'sample.json'), 'utf8'),
     ) as Record<string, unknown>;
@@ -46,6 +49,8 @@ describe('live-viewer — audio controls, embed bridge, and media mapping', () =
     expect(html).toContain("msg.type === 'setMuted'");
     expect(html).toContain('window.__video.setMuted');
     expect(html).toContain('window.__video.isMuted');
+    expect(html).toContain("msg.type === 'setExternalAudio'");
+    expect(html).toContain('window.__video.setExternalAudio');
   });
 
   it('maps media.*.audio and meta.audio in buildMediaMapForBrowser', async () => {
@@ -81,6 +86,7 @@ interface MockMediaEl {
   style: Record<string, string>;
   dataset: Record<string, string>;
   muted: boolean;
+  volume: number;
   paused: boolean;
   seeking: boolean;
   preload: string;
@@ -114,6 +120,7 @@ function createEngineHarness(search = '', playRejectError?: Error) {
       style: { cssText: '' },
       dataset: {},
       muted: false,
+      volume: 1,
       paused: true,
       seeking: false,
       preload: '',
@@ -176,7 +183,7 @@ function createEngineHarness(search = '', playRejectError?: Error) {
       return 1;
     },
     addEventListener: vi.fn(),
-    location: { search },
+    location: { search, protocol: 'http:' },
     document: {
       body,
       activeElement: null,
@@ -352,5 +359,54 @@ describe('engine/core.js — interactive audio playback, mute API, and export de
     expect(createdElements.find((el) => el.tagName === 'AUDIO')).toBeUndefined();
     await expect(api.seek(4)).resolves.toBeUndefined();
     expect(() => api.play()).not.toThrow();
+  });
+
+  it('normalizes relative HTTP media paths (including Arabic filenames) when Engine.load is called without opts.media', async () => {
+    const { Engine, createdElements } = createEngineHarness('');
+    await Engine.load({
+      meta: { duration: 10, fps: 30 },
+      media: { voice: { src: 'media/تجربة.m4a', audio: true } },
+      scenes: [{ id: 'sc_0', from: 0, to: 10, items: [] }],
+    });
+
+    const audioEl = createdElements.find((el) => el.tagName === 'AUDIO')!;
+    expect(audioEl).toBeDefined();
+    expect(audioEl.src).toBe(`/assets/media/${encodeURIComponent('تجربة.m4a')}`);
+    expect(audioEl.volume).toBe(1);
+  });
+
+  it('resumes audio on canplay when readyState < 2 at play(), and suppresses engine audio when setExternalAudio(true)', async () => {
+    const { sandbox, Engine, createdElements } = createEngineHarness('');
+    await Engine.load({
+      meta: { duration: 10, fps: 30 },
+      media: { voice: { src: 'media/sample/audio_000_001.m4a', audio: true } },
+      scenes: [{ id: 'sc_0', from: 0, to: 10, items: [] }],
+    });
+
+    const api = sandbox.__video as {
+      play: () => void;
+      pause: () => void;
+      setExternalAudio: (enabled: boolean) => void;
+      isExternalAudio: () => boolean;
+    };
+    const audioEl = createdElements.find((el) => el.tagName === 'AUDIO')!;
+
+    // Simulate audio not yet buffered when play() is clicked
+    audioEl.readyState = 0;
+    api.play();
+    expect(audioEl.playCalls).toBe(1);
+
+    // Simulate element paused waiting for buffer, then canplay fires
+    audioEl.paused = true;
+    audioEl.readyState = 3;
+    (audioEl._listeners.canplay || []).forEach((fn) => fn());
+    expect(audioEl.playCalls).toBeGreaterThanOrEqual(2);
+    expect(audioEl.paused).toBe(false);
+
+    // Enabling external host audio mutes & pauses iframe audio to prevent echo
+    api.setExternalAudio(true);
+    expect(api.isExternalAudio()).toBe(true);
+    expect(audioEl.muted).toBe(true);
+    expect(audioEl.paused).toBe(true);
   });
 });
