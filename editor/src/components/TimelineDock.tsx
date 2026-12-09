@@ -13,7 +13,9 @@ import {
   collectFootageSegments,
   collectKeyframeMarkers,
   collectTimelineItems,
+  packFootageIntoLanes,
   packItemsIntoLanes,
+  type PackedFootageSegment,
 } from './timeline/lanePacking.js';
 import { collectSnapPoints, snapTime } from './timeline/snapping.js';
 import {
@@ -66,9 +68,18 @@ interface DragPreviewState {
   readonly end: number;
 }
 
+interface FootageDragPreviewState {
+  readonly key: string;
+  readonly start: number;
+}
+
 const ITEM_LANE_HEIGHT = 28;
 const ITEM_LANE_GAP = 4;
 const ITEM_LANE_PAD = 4;
+
+const FOOTAGE_LANE_HEIGHT = 24;
+const FOOTAGE_LANE_GAP = 4;
+const FOOTAGE_LANE_PAD = 2;
 
 export const TimelineDock: React.FC<TimelineDockProps> = ({
   content,
@@ -88,6 +99,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
   const [pxPerSecond, setPxPerSecond] = useState<number>(initialPxPerSecond);
   const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
   const [dragPreview, setDragPreview] = useState<DragPreviewState | null>(null);
+  const [footageDragPreview, setFootageDragPreview] = useState<FootageDragPreviewState | null>(null);
+  const [selectedFootageKey, setSelectedFootageKey] = useState<string | null>(null);
   const [snapGuideTime, setSnapGuideTime] = useState<number | null>(null);
   const [isDropActive, setIsDropActive] = useState<boolean>(false);
 
@@ -101,10 +114,10 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     return packItemsIntoLanes(collectTimelineItems(content));
   }, [content]);
 
-  const footageSegments = useMemo(
-    () => (content ? collectFootageSegments(content) : []),
-    [content],
-  );
+  const packedFootage = useMemo(() => {
+    if (!content) return { segments: [], laneCount: 1 };
+    return packFootageIntoLanes(collectFootageSegments(content));
+  }, [content]);
 
   const keyframeMarkers = useMemo(
     () => (content ? collectKeyframeMarkers(content) : []),
@@ -170,6 +183,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     mode: 'move' | 'resize-start' | 'resize-end',
   ) => {
     e.stopPropagation();
+    setSelectedFootageKey(null);
     onSelect({ kind: 'item', sceneIdx: item.sceneIdx, itemIdx: item.itemIdx });
 
     const startClientX = e.clientX;
@@ -254,6 +268,79 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
+  const startFootageDrag = (e: React.PointerEvent, seg: PackedFootageSegment) => {
+    e.stopPropagation();
+    const key = `${seg.sceneIdx}:${seg.cutIdx}`;
+    setSelectedFootageKey(key);
+    onSelect({ kind: 'scene', sceneIdx: seg.sceneIdx });
+
+    const scene = content?.scenes[seg.sceneIdx];
+    if (!scene || !scene.footage) return;
+
+    const sceneFrom = scene.from;
+    const sceneEnd = scene.to ?? duration;
+    const maxStart = Math.max(sceneFrom, sceneEnd - MIN_ITEM_DURATION);
+    const startClientX = e.clientX;
+    const origStart = seg.start;
+    let currentStart = origStart;
+    let didMove = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const deltaClientX = ev.clientX - startClientX;
+      if (Math.abs(deltaClientX) >= 2) didMove = true;
+      const dt = deltaClientXToTime(deltaClientX, pxPerSecond, true);
+      const rawStart = clamp(origStart + dt, sceneFrom, maxStart);
+      const snapped = snapTime(rawStart, snapPoints, pxPerSecond, snapEnabled);
+      currentStart = roundTime(clamp(snapped.time, sceneFrom, maxStart));
+      setSnapGuideTime(snapped.snappedTo ? snapped.snappedTo.time : null);
+      setFootageDragPreview({ key, start: currentStart });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setFootageDragPreview(null);
+      setSnapGuideTime(null);
+
+      if (!didMove || !onPatch || currentStart === origStart) return;
+
+      if (Array.isArray(scene.footage)) {
+        const indexed = scene.footage.map((cut, idx) => ({
+          cut: idx === seg.cutIdx ? { ...cut, at: roundTime(currentStart) } : cut,
+          origIdx: idx,
+        }));
+        indexed.sort((a, b) => {
+          const atA = a.cut.at ?? sceneFrom;
+          const atB = b.cut.at ?? sceneFrom;
+          if (atA !== atB) return atA - atB;
+          return a.origIdx - b.origIdx;
+        });
+        const newIdx = indexed.findIndex((entry) => entry.origIdx === seg.cutIdx);
+        if (newIdx >= 0) {
+          setSelectedFootageKey(`${seg.sceneIdx}:${newIdx}`);
+        }
+        onPatch([
+          {
+            op: 'replace',
+            path: `/scenes/${seg.sceneIdx}/footage`,
+            value: indexed.map((entry) => entry.cut),
+          },
+        ]);
+      } else {
+        onPatch([
+          {
+            op: 'replace',
+            path: `/scenes/${seg.sceneIdx}/footage`,
+            value: { ...scene.footage, at: roundTime(currentStart) },
+          },
+        ]);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const handleTrackDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
@@ -331,6 +418,10 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
     packedItems.laneCount * ITEM_LANE_HEIGHT +
     Math.max(0, packedItems.laneCount - 1) * ITEM_LANE_GAP +
     ITEM_LANE_PAD * 2;
+  const footageLaneHeightPx =
+    packedFootage.laneCount * FOOTAGE_LANE_HEIGHT +
+    Math.max(0, packedFootage.laneCount - 1) * FOOTAGE_LANE_GAP +
+    FOOTAGE_LANE_PAD * 2;
 
   return (
     <section
@@ -388,7 +479,10 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           <button
             type="button"
             className={`ed-btn ed-btn-subtle ${selection.kind === 'none' ? 'is-active' : ''}`}
-            onClick={() => onSelect({ kind: 'none' })}
+            onClick={() => {
+              setSelectedFootageKey(null);
+              onSelect({ kind: 'none' });
+            }}
           >
             إعدادات المقطع
           </button>
@@ -401,7 +495,12 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
         <div className="ed-track-labels-col" aria-hidden="true">
           <div className="ed-track-label-cell is-ruler">الزمن</div>
           <div className="ed-track-label-cell is-scenes">المشاهد</div>
-          <div className="ed-track-label-cell is-footage">اللقطات</div>
+          <div
+            className="ed-track-label-cell is-footage"
+            style={{ height: `${footageLaneHeightPx}px` }}
+          >
+            اللقطات
+          </div>
           <div className="ed-track-label-cell is-keyframes">المفاتيح</div>
           <div
             className="ed-track-label-cell is-items"
@@ -484,6 +583,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                       style={{ insetInlineStart: `${leftPx}px`, width: `${widthPx}px` }}
                       title={`المشهد ${sIdx + 1} (${scene.layout}) ${formatTimecode(sceneStart)}–${formatTimecode(sceneEnd)}`}
                       onClick={() => {
+                        setSelectedFootageKey(null);
                         onSelect({ kind: 'scene', sceneIdx: sIdx });
                       }}
                     >
@@ -507,18 +607,41 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
             </div>
 
             {/* Track 2: Footage Cuts */}
-            <div className="ed-track-lane ed-footage-lane" data-testid="timeline-footage-track">
-              {footageSegments.map((seg) => {
-                const leftPx = timeToPx(seg.start, pxPerSecond);
-                const widthPx = Math.max(24, timeToPx(seg.end - seg.start, pxPerSecond));
+            <div
+              className="ed-track-lane ed-footage-lane"
+              style={{ height: `${footageLaneHeightPx}px` }}
+              data-testid="timeline-footage-track"
+            >
+              {packedFootage.segments.map((seg) => {
+                const key = `${seg.sceneIdx}:${seg.cutIdx}`;
+                const activePreview = footageDragPreview?.key === key ? footageDragPreview : null;
+                const displayStart = activePreview ? activePreview.start : seg.start;
+                const leftPx = timeToPx(displayStart, pxPerSecond);
+                const widthPx = Math.max(24, timeToPx(Math.max(0.1, seg.end - seg.start), pxPerSecond));
+                const topPx = FOOTAGE_LANE_PAD + seg.lane * (FOOTAGE_LANE_HEIGHT + FOOTAGE_LANE_GAP);
+                const isSelected = selectedFootageKey === key;
+
                 return (
                   <button
                     key={`ft_${seg.sceneIdx}_${seg.cutIdx}`}
                     type="button"
-                    className="ed-footage-block"
-                    style={{ insetInlineStart: `${leftPx}px`, width: `${widthPx}px` }}
-                    title={`لقطة: ${seg.label} (${seg.src})${seg.offset ? ` · إزاحة ${seg.offset}ث` : ''}`}
-                    onClick={() => {
+                    className={`ed-footage-block ${isSelected ? 'is-selected' : ''} ${
+                      activePreview ? 'is-dragging' : ''
+                    }`}
+                    style={{
+                      insetInlineStart: `${leftPx}px`,
+                      width: `${widthPx}px`,
+                      top: `${topPx}px`,
+                      height: `${FOOTAGE_LANE_HEIGHT}px`,
+                    }}
+                    data-testid={`timeline-footage-${seg.sceneIdx}-${seg.cutIdx}`}
+                    data-lane={seg.lane}
+                    aria-pressed={isSelected}
+                    title={`لقطة: ${seg.label} (${seg.src}) @ ${formatTimecode(displayStart)}${seg.offset ? ` · إزاحة ${seg.offset}ث` : ''} — اسحب لتحريك البداية`}
+                    onPointerDown={(e) => startFootageDrag(e, seg)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedFootageKey(key);
                       onSelect({ kind: 'scene', sceneIdx: seg.sceneIdx });
                     }}
                   >
